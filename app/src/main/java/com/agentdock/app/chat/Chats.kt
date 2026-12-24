@@ -1,0 +1,263 @@
+package com.agentdock.app.chat
+
+import android.util.Base64
+import com.agentdock.app.data.Settings
+import com.agentdock.app.linux.Linux
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+/**
+ * One conversation. Claude Code runs without a screen and talks in JSON lines; this class passes them to [ChatLog]
+ * and sends back what the person types or taps. The program may stop at any time while idle: the next message
+ * starts it again and carries on with the same conversation.
+ */
+class Chat(val project: String, val id: String, private val owner: Chats) {
+    private val log = ChatLog()
+    private val _state = MutableStateFlow(ChatState(loading = true))
+    val state: StateFlow<ChatState> = _state
+    private var run: Run? = null
+    private var loaded = false
+
+    private class Run(val process: Process) { val out = Channel<String>(Channel.UNLIMITED) }
+
+    private val file get() = File(owner.linux.chatFolder(project), "$id.jsonl")
+
+    private fun <T> change(block: ChatLog.() -> T): T {
+        val before = _state.value
+        val r: T
+        synchronized(log) { r = log.block(); _state.value = log.snapshot() }
+        owner.changed(this, before, _state.value)
+        return r
+    }
+
+    /** Shows the saved messages and gets Claude Code ready, so the first answer comes quickly. */
+    fun open() {
+        owner.scope.launch(Dispatchers.IO) {
+            val first = synchronized(this@Chat) { !loaded.also { loaded = true } }
+            if (first) {
+                change { update { it.copy(mode = owner.settings.chatMode, model = owner.settings.chatModel, loading = true) } }
+                // Read on the side, so a long chat never holds up the screen.
+                val saved = ChatLog("s")
+                if (file.isFile) runCatching { file.useLines { saved.load(it) } }
+                change { adopt(saved); update { it.copy(loading = false) } }
+            }
+            synchronized(this@Chat) { start() }
+        }
+    }
+
+    private fun start(): Run? {
+        run?.let { return it }
+        val s = _state.value
+        val args = arrayListOf(
+            "/root/.local/bin/claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", s.mode,
+        )
+        if (s.model != "default") args += listOf("--model", s.model)
+        args += if (file.isFile) listOf("--resume", id) else listOf("--session-id", id)
+        val process = try {
+            owner.linux.process("/root/projects/$project", *args.toTypedArray())
+        } catch (e: Exception) {
+            change { notice("Claude could not start: ${e.message}", error = true); ended() }
+            return null
+        }
+        val r = Run(process)
+        run = r
+        r.out.trySend(control("initialize").toString())
+        owner.scope.launch(Dispatchers.IO) { // to Claude Code
+            runCatching {
+                process.outputStream.bufferedWriter().use { w -> for (line in r.out) { w.write(line); w.write("\n"); w.flush() } }
+            }
+        }
+        val problems = StringBuilder()
+        owner.scope.launch(Dispatchers.IO) {
+            runCatching { process.errorStream.bufferedReader().forEachLine { l -> synchronized(problems) { problems.append(l).append('\n'); if (problems.length > 4000) problems.delete(0, 2000) } } }
+        }
+        val lines = Channel<String>(256)
+        owner.scope.launch(Dispatchers.IO) { // from Claude Code
+            runCatching { process.inputStream.bufferedReader().useLines { l -> for (line in l) lines.send(line) } }
+            lines.close()
+        }
+        owner.scope.launch(Dispatchers.Default) {
+            for (first in lines) {
+                val batch = arrayListOf(first)
+                while (batch.size < 200) batch += lines.tryReceive().getOrNull() ?: break
+                change {
+                    for (line in batch) {
+                        val m = runCatching { JSONObject(line) }.getOrNull() ?: continue
+                        accept(m)?.let { r.out.trySend(it.toString()) }
+                    }
+                }
+                delay(40) // Text arrives in many tiny pieces; this redraws the chat about 25 times a second at most.
+            }
+            val code = runCatching { process.waitFor() }.getOrDefault(0)
+            synchronized(this@Chat) {
+                if (run !== r) return@launch // Closed on purpose.
+                run = null
+            }
+            r.out.close()
+            change {
+                if (state.busy || code != 0 && state.items.isEmpty()) {
+                    val why = synchronized(problems) { problems.toString().trim().lines().lastOrNull().orEmpty() }
+                    notice("Claude stopped unexpectedly. Send a message to carry on." + if (why.isEmpty()) "" else "\n$why", error = true)
+                }
+                ended()
+            }
+        }
+        return r
+    }
+
+    private fun post(o: JSONObject) {
+        owner.scope.launch(Dispatchers.IO) { synchronized(this@Chat) { start()?.out?.trySend(o.toString()) } }
+    }
+
+    private fun control(kind: String) = JSONObject().put("type", "control_request").put("request_id", UUID.randomUUID().toString())
+        .put("request", JSONObject().put("subtype", kind))
+
+    /** [photos] are JPEG files as bytes. */
+    fun send(text: String, photos: List<ByteArray>) {
+        change { user(text.trim(), photos.size) }
+        owner.scope.launch(Dispatchers.Default) {
+            val content = JSONArray()
+            photos.forEach {
+                content.put(JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64")
+                    .put("media_type", "image/jpeg").put("data", Base64.encodeToString(it, Base64.NO_WRAP))))
+            }
+            if (text.isNotBlank()) content.put(JSONObject().put("type", "text").put("text", text.trim()))
+            post(JSONObject().put("type", "user").put("message", JSONObject().put("role", "user").put("content", content))
+                .put("parent_tool_use_id", JSONObject.NULL))
+        }
+    }
+
+    private fun reply(ask: Ask, answer: JSONObject) {
+        change { answered(ask.id) }
+        post(JSONObject().put("type", "control_response")
+            .put("response", JSONObject().put("subtype", "success").put("request_id", ask.id).put("response", answer)))
+    }
+
+    fun allow(ask: Ask, always: Boolean = false) {
+        val answer = JSONObject().put("behavior", "allow").put("updatedInput", ask.input)
+        if (always && ask.suggestions != null) {
+            answer.put("updatedPermissions", ask.suggestions)
+            ask.suggestions.objects().firstOrNull { it.str("type") == "setMode" }?.let { m -> change { update { it.copy(mode = m.str("mode")) } } }
+        }
+        reply(ask, answer)
+    }
+
+    fun deny(ask: Ask) = reply(ask, JSONObject().put("behavior", "deny")
+        .put("message", if (ask.isPlan) "The user wants to keep planning. Ask what to change." else "The user said no to this. Ask what they would like instead."))
+
+    /** Answers Claude's questions: question text to the chosen label(s) or typed text. */
+    fun answer(ask: Ask, answers: Map<String, String>) = reply(ask, JSONObject().put("behavior", "allow")
+        .put("updatedInput", JSONObject(ask.input.toString()).put("answers", JSONObject(answers))))
+
+    fun stop() = post(control("interrupt"))
+
+    fun setMode(mode: String) {
+        change { update { it.copy(mode = mode) } }
+        owner.settings.chatMode = mode
+        post(control("set_permission_mode").apply { getJSONObject("request").put("mode", mode) })
+    }
+
+    fun setModel(model: String) {
+        change { update { it.copy(model = model) } }
+        owner.settings.chatModel = model
+        post(control("set_model").apply { getJSONObject("request").put("model", if (model == "default") JSONObject.NULL else model) })
+    }
+
+    /** Ends the program; the conversation stays and can be carried on. */
+    fun sleep() {
+        val r = synchronized(this) { run.also { run = null } } ?: return
+        r.out.trySend(control("interrupt").toString())
+        r.out.close() // Claude Code finishes by itself when nothing more can come.
+        change { ended() }
+        owner.scope.launch(Dispatchers.IO) {
+            delay(3000)
+            runCatching { r.process.exitValue() }.onFailure { r.process.destroy(); delay(1000); r.process.destroyForcibly() }
+        }
+    }
+}
+
+class PastChat(val id: String, val title: String, val time: Long)
+
+/** All conversations that are open. Lives with the app, so Claude keeps working when the screen is left. */
+class Chats(
+    val linux: Linux, val settings: Settings, val scope: CoroutineScope,
+    private val onWaiting: (Chat, finished: Boolean) -> Unit, private val onBusy: () -> Unit,
+    private val onScreen: () -> Chat?,
+) {
+    private val _open = MutableStateFlow<Map<String, Chat>>(emptyMap())
+    /** The open conversation of each project. */
+    val open: StateFlow<Map<String, Chat>> = _open
+
+    fun working() = _open.value.values.count { it.state.value.busy }
+
+    fun current(project: String) = _open.value[project] ?: fresh(project)
+    fun fresh(project: String) = put(Chat(project, UUID.randomUUID().toString(), this))
+    fun past(project: String, id: String) = _open.value[project]?.takeIf { it.id == id } ?: put(Chat(project, id, this))
+
+    private fun put(chat: Chat): Chat {
+        close(chat.project)
+        _open.value += chat.project to chat
+        return chat
+    }
+
+    /** The screen was left: a chat with nothing to do gives its memory back. */
+    fun leave(chat: Chat) { if (!chat.state.value.busy) chat.sleep() }
+
+    fun close(project: String) {
+        _open.value[project]?.sleep()
+        _open.value -= project
+        onBusy()
+    }
+
+    fun closeAll() = _open.value.keys.toList().forEach(::close)
+
+    internal fun changed(chat: Chat, before: ChatState, now: ChatState) {
+        if (before.busy != now.busy) onBusy()
+        if (_open.value[chat.project] !== chat) return
+        val finished = before.busy && !now.busy
+        if (finished && onScreen() !== chat) chat.sleep()
+        if (now.asks.size > before.asks.size) onWaiting(chat, false)
+        else if (finished && now.items.lastOrNull() !is UserItem) onWaiting(chat, true)
+    }
+
+    /** Saved conversations of a project, newest first. Reads files: not for the main thread. */
+    fun saved(project: String): List<PastChat> =
+        linux.chatFolder(project).listFiles().orEmpty().filter { it.name.endsWith(".jsonl") }.sortedByDescending { it.lastModified() }.take(40)
+            .mapNotNull { f -> title(f)?.let { PastChat(f.name.removeSuffix(".jsonl"), it, f.lastModified()) } }
+
+    fun delete(project: String, id: String) {
+        if (_open.value[project]?.id == id) close(project)
+        val dir = linux.chatFolder(project)
+        File(dir, "$id.jsonl").delete()
+        File(dir, id).takeIf { it.isDirectory }?.let(linux::delete)
+    }
+
+    companion object {
+        /** A saved chat's own title, else the start of its first message; null when nobody wrote in it. */
+        fun title(f: File): String? = runCatching {
+            var given: String? = null
+            var made: String? = null
+            var first: String? = null
+            f.useLines { lines ->
+                for (l in lines) when {
+                    l.contains("\"custom-title\"") -> JSONObject(l).let { if (it.str("type") == "custom-title") given = it.str("customTitle") }
+                    l.contains("\"ai-title\"") -> JSONObject(l).let { if (it.str("type") == "ai-title") made = it.str("aiTitle") }
+                    first == null && l.contains("\"user\"") -> JSONObject(l).let {
+                        if (it.str("type") == "user" && !it.optBoolean("isMeta") && !it.optBoolean("isSidechain")) first = ChatLog.typed(it)?.let { (t, _) -> t.ifEmpty { "Photo" } }
+                    }
+                }
+            }
+            if (first == null) null else (given?.ifBlank { null } ?: made?.ifBlank { null } ?: first)?.lineSequence()?.firstOrNull()?.take(80)
+        }.getOrNull()
+    }
+}

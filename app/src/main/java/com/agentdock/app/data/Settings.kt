@@ -1,0 +1,67 @@
+package com.agentdock.app.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** App preferences, exposed as StateFlows for Compose. */
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private fun int(key: String, def: Int) = MutableStateFlow(prefs.getInt(key, def))
+    private fun bool(key: String, def: Boolean) = MutableStateFlow(prefs.getBoolean(key, def))
+    private fun put(key: String, v: Int) = prefs.edit().putInt(key, v).apply()
+    private fun put(key: String, v: Boolean) = prefs.edit().putBoolean(key, v).apply()
+
+    // Appearance (DESIGN-GUIDE.md)
+    private val _themeMode = int("themeMode", MODE_SYSTEM)
+    private val _pureBlack = bool("pureBlack", false)
+    private val _dynamicColor = bool("dynamicColor", true)
+    private val _seedColor = int("seedColor", DEFAULT_SEED)
+    val themeMode: StateFlow<Int> = _themeMode
+    val pureBlack: StateFlow<Boolean> = _pureBlack
+    val dynamicColor: StateFlow<Boolean> = _dynamicColor
+    val seedColor: StateFlow<Int> = _seedColor
+    fun setThemeMode(v: Int) { _themeMode.value = v; put("themeMode", v) }
+    fun setPureBlack(v: Boolean) { _pureBlack.value = v; put("pureBlack", v) }
+    fun setDynamicColor(v: Boolean) { _dynamicColor.value = v; put("dynamicColor", v) }
+    fun setSeedColor(v: Int) { _seedColor.value = v; put("seedColor", v); setDynamicColor(false) }
+
+    // Terminal
+    private val _textSize = int("textSize", 12)
+    private val _keepOn = bool("keepOn", true)
+    /** Terminal text size in sp. */
+    val textSize: StateFlow<Int> = _textSize
+    val keepOn: StateFlow<Boolean> = _keepOn
+    fun setTextSize(v: Int) { val s = v.coerceIn(TEXT_SIZES); _textSize.value = s; put("textSize", s) }
+    fun setKeepOn(v: Boolean) { _keepOn.value = v; put("keepOn", v) }
+
+    // Chat: what a new chat starts with
+    /** "default" (ask first), "acceptEdits" or "plan". */
+    var chatMode: String
+        get() = prefs.getString("chatMode", null) ?: "default"
+        set(v) = prefs.edit().putString("chatMode", v).apply()
+    /** A model name Claude Code knows, or "default". */
+    var chatModel: String
+        get() = prefs.getString("chatModel", null) ?: "default"
+        set(v) = prefs.edit().putString("chatModel", v).apply()
+
+    // Privacy
+    private val _lock = bool("lock", false)
+    private val _phoneFiles = bool("phoneFiles", false)
+    /** Ask for fingerprint or screen lock when the app opens. */
+    val lock: StateFlow<Boolean> = _lock
+    /** Let Claude reach the phone's shared storage at /sdcard. */
+    val phoneFiles: StateFlow<Boolean> = _phoneFiles
+    fun setLock(v: Boolean) { _lock.value = v; put("lock", v) }
+    fun setPhoneFiles(v: Boolean) { _phoneFiles.value = v; put("phoneFiles", v) }
+
+    companion object {
+        /** Teal, matches the icon. */
+        const val DEFAULT_SEED = 0xFF00897B.toInt()
+        const val MODE_SYSTEM = 0
+        const val MODE_LIGHT = 1
+        const val MODE_DARK = 2
+        val TEXT_SIZES = 7..24
+    }
+}

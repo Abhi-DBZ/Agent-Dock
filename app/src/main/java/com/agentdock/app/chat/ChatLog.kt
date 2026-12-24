@@ -1,0 +1,274 @@
+package com.agentdock.app.chat
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One thing shown in the chat. */
+sealed interface Item { val key: String }
+data class UserItem(override val key: String, val text: String, val photos: Int = 0) : Item
+data class TextItem(override val key: String, val text: String, val live: Boolean = false) : Item
+data class ThoughtItem(override val key: String, val text: String, val live: Boolean = false) : Item
+/** Something Claude did. [result] stays null until it is finished; [steps] counts a helper agent's own steps. */
+data class ToolItem(
+    override val key: String, val name: String, val input: JSONObject, val result: String? = null, val failed: Boolean = false, val steps: Int = 0,
+) : Item
+data class NoticeItem(override val key: String, val text: String, val error: Boolean = false, val signIn: Boolean = false) : Item
+
+/** Claude is waiting for an answer before it goes on. */
+class Ask(val id: String, val tool: String, val input: JSONObject, val title: String, val suggestions: JSONArray?) {
+    val isQuestion get() = tool == "AskUserQuestion"
+    val isPlan get() = tool == "ExitPlanMode"
+}
+
+class Choice(val value: String, val name: String, val hint: String)
+
+data class ChatState(
+    val items: List<Item> = emptyList(),
+    val asks: List<Ask> = emptyList(),
+    val busy: Boolean = false,
+    /** The saved messages are still being read. */
+    val loading: Boolean = false,
+    val mode: String = "default",
+    val model: String = "default",
+    val models: List<Choice> = emptyList(),
+    val commands: List<Choice> = emptyList(),
+    /** Share of the 5-hour limit used, 0..100. The limit belongs to the account, so others count too. */
+    val used: Int? = null,
+)
+
+internal fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
+internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+
+/**
+ * Turns Claude Code's messages (stream-json, one JSON object per line) into what the chat shows.
+ * Not thread safe: the owner guards it. [prefix] keeps the keys of a separately read chat apart.
+ */
+class ChatLog(private val prefix: String = "") {
+    private val items = ArrayList<Item>()
+    private val asks = ArrayList<Ask>()
+    private var next = 0
+    private var messageId = ""
+    /** Pieces that arrived bit by bit and still wait for their final version. */
+    private val streaming = ArrayList<String>()
+    var state = ChatState()
+        private set
+
+    fun update(change: (ChatState) -> ChatState) { state = change(state) }
+    fun snapshot(): ChatState { state = state.copy(items = items.toList(), asks = asks.toList()); return state }
+
+    /** Puts the messages of a saved chat, read into [saved], before anything already here. */
+    fun adopt(saved: ChatLog) { items.addAll(0, saved.items) }
+
+    private fun key(kind: String) = "$prefix$kind${next++}"
+    private fun replace(key: String, change: (Item) -> Item): Boolean {
+        val i = items.indexOfLast { it.key == key }
+        if (i >= 0) items[i] = change(items[i])
+        return i >= 0
+    }
+
+    fun user(text: String, photos: Int = 0) {
+        items += UserItem(key("u"), text, photos)
+        state = state.copy(busy = true)
+    }
+
+    fun notice(text: String, error: Boolean = false, signIn: Boolean = false) { items += NoticeItem(key("n"), text, error, signIn) }
+
+    fun answered(id: String) { asks.removeAll { it.id == id } }
+
+    /** The program ended: nothing is live any more. */
+    fun ended() {
+        settle()
+        state = state.copy(busy = false)
+    }
+
+    private fun settle() {
+        asks.clear()
+        streaming.clear()
+        items.forEachIndexed { i, it ->
+            items[i] = when {
+                it is TextItem && it.live -> it.copy(live = false)
+                it is ThoughtItem && it.live -> it.copy(live = false)
+                it is ToolItem && it.result == null -> it.copy(result = "", failed = true)
+                else -> it
+            }
+        }
+    }
+
+    /** Takes one message. Returns a reply when Claude Code needs one the user has no part in. */
+    fun accept(m: JSONObject): JSONObject? {
+        when (m.str("type")) {
+            "stream_event" -> if (m.isNull("parent_tool_use_id")) stream(m.optJSONObject("event") ?: return null)
+            "assistant" -> assistant(m)
+            "user" -> user(m)
+            "result" -> result(m)
+            "system" -> when (m.str("subtype")) {
+                "init", "status" -> m.str("permissionMode").takeIf { it.isNotEmpty() }?.let { state = state.copy(mode = it) }
+                "compact_boundary" -> notice("Earlier messages were summarised to make room")
+                "local_command_output" -> m.str("content").takeIf { it.isNotBlank() }?.let { items += TextItem(key("t"), it) }
+            }
+            "rate_limit_event" -> m.optJSONObject("rate_limit_info")?.optJSONObject("unifiedWindows")?.optJSONObject("five_hour")
+                ?.optDouble("utilization", -1.0)?.takeIf { it >= 0 }?.let { state = state.copy(used = Math.round(it * 100).toInt()) }
+            "control_request" -> return request(m)
+            "control_cancel_request" -> answered(m.str("request_id"))
+            "control_response" -> m.optJSONObject("response")?.optJSONObject("response")?.let(::hello)
+        }
+        return null
+    }
+
+    /** The answer to our "initialize": which models and /commands there are. */
+    private fun hello(r: JSONObject) {
+        r.optJSONArray("models")?.objects()?.let { l ->
+            state = state.copy(models = l.map { Choice(it.str("value"), it.str("displayName"), it.str("description")) })
+        }
+        r.optJSONArray("commands")?.objects()?.let { l ->
+            state = state.copy(commands = l.map { Choice(it.str("name"), "/" + it.str("name"), it.str("description")) })
+        }
+    }
+
+    private fun request(m: JSONObject): JSONObject? {
+        val r = m.optJSONObject("request") ?: return null
+        val id = m.str("request_id")
+        if (r.str("subtype") != "can_use_tool") {
+            return JSONObject().put("type", "control_response")
+                .put("response", JSONObject().put("subtype", "error").put("request_id", id).put("error", "Not supported by this app"))
+        }
+        val suggestions = if (r.optBoolean("suppress_always_allow_rule")) null else r.optJSONArray("permission_suggestions")
+        asks += Ask(id, r.str("tool_name"), r.optJSONObject("input") ?: JSONObject(),
+            r.str("title").ifEmpty { r.str("display_name").ifEmpty { r.str("tool_name") } }, suggestions?.takeIf { it.length() > 0 })
+        return null
+    }
+
+    private fun stream(e: JSONObject) {
+        val k = "$messageId:${e.optInt("index")}"
+        when (e.str("type")) {
+            "message_start" -> messageId = e.optJSONObject("message")?.str("id").orEmpty()
+            "content_block_start" -> {
+                val b = e.optJSONObject("content_block") ?: return
+                if (b.str("type") == "tool_use") tool(b)
+            }
+            "content_block_delta" -> {
+                val d = e.optJSONObject("delta") ?: return
+                val text = d.str("text")
+                val thought = d.str("thinking")
+                if (text.isNotEmpty()) grow(k, { TextItem(k, text, live = true) }) { (it as TextItem).copy(text = it.text + text) }
+                if (thought.isNotEmpty()) grow(k, { ThoughtItem(k, thought, live = true) }) { (it as ThoughtItem).copy(text = it.text + thought) }
+            }
+        }
+    }
+
+    private fun grow(key: String, first: () -> Item, more: (Item) -> Item) {
+        if (key in streaming) replace(key, more) else { items += first(); streaming += key }
+    }
+
+    private fun tool(b: JSONObject) {
+        val id = b.str("id")
+        val input = b.optJSONObject("input") ?: JSONObject()
+        if (!replace(id) { (it as ToolItem).copy(input = input) }) items += ToolItem(id, b.str("name"), input)
+    }
+
+    private fun assistant(m: JSONObject) {
+        val content = m.optJSONObject("message")?.optJSONArray("content")?.objects().orEmpty()
+        val parent = m.str("parent_tool_use_id")
+        if (parent.isNotEmpty()) { // A helper agent's own step: only count it.
+            val steps = content.count { it.str("type") == "tool_use" }
+            replace(parent) { (it as? ToolItem)?.copy(steps = it.steps + steps) ?: it }
+            return
+        }
+        val error = m.str("error")
+        for (b in content) when (b.str("type")) {
+            "text" -> {
+                val text = b.str("text")
+                if (error.isNotEmpty() || m.optBoolean("isApiErrorMessage")) {
+                    val signIn = error == "authentication_failed"
+                    notice(if (signIn) "You're not signed in to Claude yet." else text, error = true, signIn = signIn)
+                } else finish(text, { it is TextItem }) { TextItem(it, text) }
+            }
+            "thinking" -> finish(b.str("thinking"), { it is ThoughtItem }) { ThoughtItem(it, b.str("thinking")) }
+            "tool_use" -> tool(b)
+        }
+    }
+
+    /** Swaps a piece that was growing for its final version, or adds it when it wasn't shown yet. */
+    private fun finish(text: String, same: (Item) -> Boolean, make: (String) -> Item) {
+        val growing = streaming.firstOrNull { k -> items.lastOrNull { it.key == k }?.let(same) == true }
+        if (growing != null) {
+            streaming -= growing
+            replace(growing) { old ->
+                when {
+                    text.isNotBlank() -> make(growing)
+                    old is TextItem -> old.copy(live = false)
+                    old is ThoughtItem -> old.copy(live = false)
+                    else -> old
+                }
+            }
+        } else if (text.isNotBlank()) items += make(key("t"))
+    }
+
+    private fun user(m: JSONObject) {
+        if (m.str("parent_tool_use_id").isNotEmpty()) return
+        val content = m.optJSONObject("message")?.optJSONArray("content")?.objects().orEmpty()
+        for (b in content) when (b.str("type")) {
+            "tool_result" -> replace(b.str("tool_use_id")) {
+                (it as? ToolItem)?.copy(result = plain(b.opt("content")), failed = b.optBoolean("is_error")) ?: it
+            }
+            "text" -> if (b.str("text").startsWith(INTERRUPTED)) notice("Stopped")
+        }
+    }
+
+    private fun plain(c: Any?): String = when (c) {
+        is String -> c
+        is JSONArray -> c.objects().joinToString("\n") { if (it.str("type") == "text") it.str("text") else "[${it.str("type")}]" }
+        else -> ""
+    }.take(MAX_RESULT)
+
+    private fun result(m: JSONObject) {
+        val turn = items.takeLastWhile { it !is UserItem }
+        val aborted = m.str("terminal_reason").startsWith("aborted")
+        if (m.optBoolean("is_error") && !aborted) {
+            if (turn.none { it is NoticeItem && it.error }) {
+                val why = m.optJSONArray("errors")?.let { e -> (0 until e.length()).joinToString("\n") { e.optString(it) } } ?: m.str("result")
+                notice(why.ifBlank { "Something went wrong. Try sending it again." }, error = true)
+            }
+        } else if (!aborted && m.str("result").isNotBlank() && turn.none { it is TextItem }) {
+            items += TextItem(key("t"), m.str("result")) // Answers to /commands come only here.
+        }
+        settle()
+        state = state.copy(busy = m.optInt("queued_turn_count") > 0)
+    }
+
+    /** Fills the chat from a saved one (Claude Code's own .jsonl file). */
+    fun load(lines: Sequence<String>) {
+        for (line in lines) {
+            if (!line.contains("\"message\"")) continue
+            val m = runCatching { JSONObject(line) }.getOrNull() ?: continue
+            if (m.optBoolean("isSidechain") || m.optBoolean("isMeta") || m.optBoolean("isCompactSummary") || m.optBoolean("isVisibleInTranscriptOnly")) continue
+            when (m.str("type")) {
+                "assistant" -> assistant(m)
+                "user" -> {
+                    user(m)
+                    typed(m)?.let { (text, photos) -> items += UserItem(key("u"), text, photos) }
+                }
+            }
+        }
+        settle()
+        state = state.copy(busy = false)
+    }
+
+    companion object {
+        private const val INTERRUPTED = "[Request interrupted by user"
+        private const val MAX_RESULT = 6000
+        private val COMMAND = Regex("<command-name>(/?[^<]+)</command-name>")
+
+        /** What the person typed in a saved user message, or null when the message was made by Claude Code itself. */
+        fun typed(m: JSONObject): Pair<String, Int>? {
+            val c = m.optJSONObject("message")?.opt("content")
+            val blocks = (c as? JSONArray)?.objects().orEmpty()
+            val text = if (c is String) c else blocks.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text") }
+            val photos = blocks.count { it.str("type") == "image" }
+            COMMAND.find(text)?.let { return "/" + it.groupValues[1].trim().removePrefix("/") to 0 }
+            val t = text.trim()
+            if (t.startsWith("<") && Regex("^<[a-z-]+>").containsMatchIn(t) || t.startsWith(INTERRUPTED)) return null
+            return if (t.isEmpty() && photos == 0) null else t to photos
+        }
+    }
+}

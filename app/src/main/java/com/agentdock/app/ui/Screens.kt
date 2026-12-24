@@ -1,0 +1,328 @@
+package com.agentdock.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.agentdock.app.app
+import com.agentdock.app.chat.Chat
+import com.agentdock.app.linux.Kind
+import com.agentdock.app.linux.Linux
+import com.agentdock.app.linux.Session
+import com.agentdock.app.linux.Setup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** Decides which screen shows: setup until Claude Code is installed, then projects, a terminal or settings. */
+@Composable
+fun AppScreen() {
+    val app = LocalContext.current.app
+    val setup by app.linux.setup.collectAsState()
+    var crash by remember { mutableStateOf(app.takeCrash()) }
+
+    val terminal = app.terminal
+    val chat = app.chat
+    when {
+        terminal != null -> TerminalScreen(terminal, onSwitch = { app.terminal = it }, onBack = {
+            if (terminal.ended.value) app.sessions.close(terminal)
+            app.terminal = null
+        })
+        chat != null -> ChatScreen(chat, onSwitch = { app.chat = it }, onTerminal = { app.terminal = it }, onBack = {
+            app.chats.leave(chat)
+            app.chat = null
+        })
+        app.inSettings -> SettingsScreen(onBack = { app.inSettings = false }, onOpen = { app.terminal = it })
+        setup is Setup.Ready -> ProjectsScreen(onChat = { app.chat = it }, onOpen = { app.terminal = it }, onSettings = { app.inSettings = true })
+        else -> SetupScreen(setup, onOpen = { app.terminal = it })
+    }
+
+    val update by app.updates.state.collectAsState()
+    val hidden by app.updates.hidden.collectAsState()
+    val release = releaseOf(update)
+    if (release != null && release.version != hidden && crash == null) UpdateDialog(update) { app.updates.hide(release.version) }
+
+    crash?.let { text ->
+        val ctx = LocalContext.current
+        AlertDialog(
+            onDismissRequest = { crash = null },
+            title = { Text("AgentDock closed on an error") },
+            text = { Text("Copy the details to get it fixed. They don't include your chats.") },
+            confirmButton = { TextButton(onClick = { ctx.copy(text); crash = null }) { Text("Copy details") } },
+            dismissButton = { TextButton(onClick = { crash = null }) { Text("Close") } },
+        )
+    }
+}
+
+fun android.content.Context.copy(text: String) {
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("AgentDock", text))
+}
+
+@Composable
+fun LockScreen(onUnlock: () -> Unit) {
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        BigIcon(Icons.Outlined.Lock)
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onUnlock) { Text("Unlock") }
+    }
+}
+
+@Composable
+private fun BigIcon(icon: ImageVector) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.size(72.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(34.dp))
+    }
+}
+
+@Composable
+private fun SetupScreen(setup: Setup, onOpen: (Session) -> Unit) {
+    val app = LocalContext.current.app
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
+        Arrangement.Center, Alignment.CenterHorizontally,
+    ) {
+        BigIcon(Icons.Outlined.Terminal)
+        Spacer(Modifier.height(20.dp))
+        Text("Claude Code on this phone", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        val muted = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        when (setup) {
+            is Setup.Working -> {
+                Text(setup.step, style = muted)
+                Spacer(Modifier.height(20.dp))
+                val p = setup.progress
+                if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({ p }, Modifier.fillMaxWidth())
+            }
+            is Setup.NeedsClaude -> {
+                Text("Linux is ready. Next, install the tools and Claude Code. You can watch it work; if it stops, just start it again.", style = muted)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = { onOpen(app.sessions.setup()) }) { Text("Install Claude Code") }
+            }
+            else -> {
+                Text(
+                    "Your chats and files are saved on this phone, not in your Claude account's chat list. " +
+                        "What you write still goes to Anthropic to be answered.",
+                    style = muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("Setup downloads about 500 MB, so use Wi-Fi. Keep 2 GB free or more.", style = muted)
+                if (setup is Setup.Failed) {
+                    Spacer(Modifier.height(20.dp))
+                    Surface(shape = RoundedCornerShape(18.dp), color = cs.errorContainer) {
+                        Text(setup.message, color = cs.onErrorContainer, modifier = Modifier.padding(16.dp))
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = { app.linux.install() }) { Text(if (setup is Setup.Failed) "Try again" else "Set up") }
+            }
+        }
+    }
+}
+
+private class Project(val name: String, val changed: Long)
+
+private fun listProjects(dir: File) =
+    dir.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.map { Project(it.name, it.lastModified()) }
+        .sortedByDescending { it.changed }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.app
+    val scope = rememberCoroutineScope()
+    val open by app.sessions.open.collectAsState()
+    val chats by app.chats.open.collectAsState()
+    var reload by remember { mutableIntStateOf(0) }
+    var projects by remember { mutableStateOf<List<Project>?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reload, open, chats) { projects = withContext(Dispatchers.IO) { listProjects(app.linux.projects) } }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text("Projects") }, actions = {
+                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+            })
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New project") })
+        },
+    ) { pad ->
+        val list = projects
+        if (list != null && list.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(pad).padding(28.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                BigIcon(Icons.Outlined.Folder)
+                Spacer(Modifier.height(16.dp))
+                Text("A project is a folder Claude works in. Add your first one.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(list.orEmpty(), key = { it.name }) { p ->
+                val state = chats[p.name]?.state?.collectAsState()?.value
+                ProjectCard(
+                    p.name,
+                    status = if (state?.asks?.isNotEmpty() == true) "Claude is waiting for you" else if (state?.busy == true) "Claude is working" else null,
+                    onClick = { onChat(app.chats.current(p.name)) },
+                    onClaude = { onOpen(app.sessions.running(p.name, Kind.CLAUDE) ?: app.sessions.claude(p.name)) },
+                    onShell = { onOpen(app.sessions.shell(p.name)) },
+                    onDelete = { deleting = p.name },
+                )
+            }
+            item { Spacer(Modifier.height(96.dp)) }
+        }
+    }
+
+    if (adding) NewProjectDialog(
+        taken = projects.orEmpty().map { it.name },
+        onDismiss = { adding = false },
+        onCreate = { name ->
+            adding = false
+            if (File(app.linux.projects, name).mkdirs()) onChat(app.chats.fresh(name))
+            else Toast.makeText(ctx, "Could not create the folder", Toast.LENGTH_LONG).show()
+        },
+        onClone = { name, url -> adding = false; onOpen(app.sessions.clone(name, url)) },
+    )
+    deleting?.let { name ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete $name?") },
+            text = { Text("All files and chats in this project are deleted from the phone. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    app.chats.close(name)
+                    open.filter { it.project == name }.forEach(app.sessions::close)
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { runCatching { app.linux.deleteProject(name) }.isSuccess }
+                        if (!ok) Toast.makeText(ctx, "Some files are still in use. Try again in a moment.", Toast.LENGTH_LONG).show()
+                        reload++
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun ProjectCard(name: String, status: String?, onClick: () -> Unit, onClaude: () -> Unit, onShell: () -> Unit, onDelete: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.clickable(onClick = onClick).padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Folder, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.bodyLarge)
+                Text(status ?: "Tap to chat", style = MaterialTheme.typography.bodySmall,
+                    color = if (status != null) cs.primary else cs.onSurfaceVariant)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for $name") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Claude in the terminal") }, { menu = false; onClaude() }, leadingIcon = { Icon(Icons.Outlined.Code, null) })
+                    DropdownMenuItem({ Text("Open terminal") }, { menu = false; onShell() }, leadingIcon = { Icon(Icons.Outlined.Terminal, null) })
+                    DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Outlined.Delete, null) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewProjectDialog(taken: List<String>, onDismiss: () -> Unit, onCreate: (String) -> Unit, onClone: (String, String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val url = text.trim().takeIf { it.startsWith("https://") }
+    val name = if (url != null) Linux.nameFromRepo(url) else Linux.projectName(text)
+    val exists = name != null && name in taken
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New project") },
+        text = {
+            OutlinedTextField(
+                text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), isError = exists,
+                label = { Text("Name or GitHub link") },
+                supportingText = {
+                    Text(when {
+                        exists -> "You already have a project called $name"
+                        url != null && name != null -> "Downloads the repository into $name"
+                        name != null && name != text.trim() -> "Will be saved as $name"
+                        else -> "Paste an https:// link to copy an existing project"
+                    })
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = name != null && !exists, onClick = {
+                if (name != null) if (url != null) onClone(name, url) else onCreate(name)
+            }) { Text(if (url != null) "Download" else "Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

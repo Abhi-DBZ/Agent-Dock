@@ -1,0 +1,68 @@
+# AgentDock
+
+**Claude Code on your Android phone, in a friendly chat.** AgentDock runs Anthropic's own Claude Code on the phone itself.
+You write what you want, see each step in plain words, and approve changes with a tap.
+
+**[Download the newest version](https://github.com/Abhi-DBZ/Agent-Dock/releases/latest)**
+
+<p>
+  <img src="screenshots/new-chat.png" width="24%" alt="New chat" />
+  <img src="screenshots/permission.png" width="24%" alt="Claude asks before saving a file" />
+  <img src="screenshots/past-chat.png" width="24%" alt="A finished chat" />
+  <img src="screenshots/projects.png" width="24%" alt="Projects" />
+</p>
+
+## What it does
+
+- **Chat, not a terminal**: replies as they are written, with code blocks, tables and links.
+- **You stay in control**: Allow or Don't allow buttons that show exactly what would change. Or choose *Plan first* or *Edits allowed*.
+- **Projects**: each one is its own folder. Start empty or copy one from GitHub.
+- **Photos**: add screenshots or pictures to a message.
+- **Past chats**: reopen, carry on or delete them.
+- **Works in the background**, and tells you when Claude is done or needs an answer.
+- **Pick the model**, type `/` for commands, or open the full terminal when you want it.
+- **Material You** colours, dark and pure black themes, optional fingerprint lock.
+- **Updates itself** from this page: Settings > App updates.
+
+## Your chats stay on the phone
+
+Chats and projects are saved only in the app's private storage. Claude Code's Remote Control and Artifacts features are
+switched off, because they put content in the online account. AgentDock itself has no analytics and no cloud backup.
+
+What you write is still sent to Anthropic so Claude can answer.
+**Uninstalling the app deletes your chats and projects.**
+
+## Install
+
+1. Download the `.apk` from the [newest release](https://github.com/Abhi-DBZ/Agent-Dock/releases/latest) and open it.
+   Android asks once to allow installs from your browser.
+2. Tap **Set up**, then **Install Claude Code**. This downloads about 500 MB, so use Wi-Fi.
+3. Make a project, send a message, and sign in when asked.
+
+You need a 64-bit phone with Android 10 or newer, at least 2 GB of free storage (6 GB of memory or more is best), and
+your own Claude account.
+
+If Claude stops in the background, set **Settings > Battery use** to Unrestricted.
+
+## How it works
+
+AgentDock unpacks the official Ubuntu base image into its own storage and starts programs in it through
+[proot](https://github.com/termux/proot), without root. Claude Code is downloaded from claude.ai by Anthropic's installer.
+The chat talks to it through its streaming JSON mode.
+
+Because Android only lets apps built for an older version run downloaded programs, AgentDock can't be on the Play Store.
+
+## Build
+
+```
+./gradlew :app:testDebugUnitTest :app:assembleRelease
+```
+
+Needs JDK 17, Android SDK 37 and NDK 28.2. Without a key in `keystore/`, the build is signed with your debug key.
+
+## Notes
+
+AgentDock is an independent project. It is not made, approved or supported by Anthropic. Claude and Claude Code are
+Anthropic's, and your use of them is under Anthropic's terms.
+
+The app includes open-source parts, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

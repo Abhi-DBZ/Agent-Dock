@@ -1,0 +1,371 @@
+package com.agentdock.app.linux
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.os.Build
+import android.os.Environment
+import android.os.FileObserver
+import android.system.Os
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
+import java.util.TimeZone
+import java.util.zip.GZIPInputStream
+
+sealed interface Setup {
+    /** Nothing downloaded yet. */
+    data object None : Setup
+    /** [progress] 0..1, or null when it can't be measured. */
+    data class Working(val step: String, val progress: Float?) : Setup
+    data class Failed(val message: String) : Setup
+    /** Linux is there; the tools and Claude Code still have to be installed (assets/setup.sh). */
+    data object NeedsClaude : Setup
+    data object Ready : Setup
+}
+
+/** What to start in the terminal: a program with its arguments, seen from inside Linux. */
+class Launch(val path: String, val args: Array<String>, val env: Array<String>)
+
+/**
+ * The small Ubuntu system Claude Code runs in. It lives in the app's private storage and is started
+ * through proot, which makes a folder look like a whole Linux system without root.
+ */
+class Linux(private val ctx: Context, private val scope: CoroutineScope, private val phoneFiles: () -> Boolean) {
+    private val files = ctx.filesDir
+    private val root = File(files, "linux")
+    private val part = File(files, "linux.part")
+    private val libs = File(files, "lib")
+    private val tmp = File(files, "tmp")
+    private val proc = File(files, "proc")
+    /** Shared with Linux as /run/agentdock: open-link.sh drops links here. */
+    private val bridge = File(files, "bridge")
+    private val home = File(root, "root")
+    val projects = File(home, "projects")
+
+    private val _setup = MutableStateFlow(current())
+    val setup: StateFlow<Setup> = _setup
+
+    fun refresh() { _setup.value = current() }
+
+    private fun current(): Setup = when {
+        !root.isDirectory -> Setup.None
+        !File(home, ".agentdock-ready").exists() -> Setup.NeedsClaude
+        else -> Setup.Ready
+    }
+
+    // ---- Installing -------------------------------------------------------------------------
+
+    fun install() {
+        if (_setup.value is Setup.Working) return
+        _setup.value = Setup.Working("Getting ready", null)
+        scope.launch(Dispatchers.IO) {
+            _setup.value = try {
+                doInstall()
+                current()
+            } catch (e: Exception) {
+                Setup.Failed(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    private fun doInstall() {
+        if (files.usableSpace < NEEDED_BYTES) throw IOException("Not enough free storage. Free up about 2 GB and try again.")
+        delete(part)
+        val archive = File(files, "ubuntu.tar.gz")
+        try {
+            download(archive)
+            unpack(archive)
+        } finally {
+            archive.delete()
+        }
+        configure(part)
+        if (!part.renameTo(root)) throw IOException("Could not finish the Linux folder")
+    }
+
+    private fun download(to: File) {
+        val arch = if (Build.SUPPORTED_ABIS.first() == "x86_64") "amd64" else "arm64"
+        var name = "ubuntu-base-$UBUNTU-base-$arch.tar.gz"
+        var sum = if (arch == "arm64") SUM_ARM64 else SUM_AMD64
+        var con = open("$MIRROR/$name")
+        if (con.responseCode == 404) { // This point release was replaced: take the newest one in the list.
+            con.disconnect()
+            val list = open("$MIRROR/SHA256SUMS").run { inputStream.use { it.readBytes().decodeToString() } }
+            val newest = newestRelease(list, arch) ?: throw IOException("Ubuntu's download page has changed")
+            sum = newest.first
+            name = newest.second
+            con = open("$MIRROR/$name")
+        }
+        if (con.responseCode != 200) throw IOException("Ubuntu download failed (${con.responseCode})")
+        val total = con.contentLengthLong
+        val digest = MessageDigest.getInstance("SHA-256")
+        con.inputStream.use { input ->
+            to.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                var done = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    digest.update(buf, 0, n)
+                    done += n
+                    _setup.value = Setup.Working("Downloading Linux", if (total > 0) done.toFloat() / total else null)
+                }
+            }
+        }
+        val got = digest.digest().joinToString("") { "%02x".format(it) }
+        if (got != sum) throw IOException("The download was damaged. Try again.")
+    }
+
+    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 20_000
+        readTimeout = 30_000
+    }
+
+    private fun unpack(archive: File) {
+        part.mkdirs()
+        val total = archive.length().toFloat()
+        val counted = Counting(archive.inputStream())
+        GZIPInputStream(counted, 64 * 1024).buffered(64 * 1024).use { input ->
+            Tar.read(input) { e, body ->
+                val f = Tar.target(part, e.name)
+                when (e.type) {
+                    '5' -> { f.mkdirs(); Os.chmod(f.path, e.mode or 0b111_000_000) }
+                    '0' -> {
+                        f.parentFile?.mkdirs()
+                        f.outputStream().use { body.copyTo(it) }
+                        // The app itself must always be able to read and replace the file.
+                        Os.chmod(f.path, e.mode or 0b110_000_000)
+                    }
+                    '2' -> { f.parentFile?.mkdirs(); Os.symlink(e.link, f.path) }
+                    // Android doesn't let apps make hard links, so a copy stands in.
+                    '1' -> { Tar.target(part, e.link).copyTo(f, overwrite = true); Os.chmod(f.path, e.mode or 0b110_000_000) }
+                }
+                _setup.value = Setup.Working("Unpacking Linux", (counted.count / total).coerceIn(0f, 1f))
+            }
+        }
+    }
+
+    private fun configure(dir: File) {
+        fun write(path: String, text: String, exec: Boolean = false) {
+            val f = File(dir, path)
+            f.parentFile?.mkdirs()
+            Files.deleteIfExists(f.toPath())
+            f.writeText(text)
+            Os.chmod(f.path, if (exec) 0b111_101_101 else 0b110_100_100)
+        }
+        write("etc/hosts", "127.0.0.1 localhost\n::1 localhost\n")
+        write("etc/hostname", "phone\n")
+        // apt normally switches to another user to download, which isn't possible here.
+        write("etc/apt/apt.conf.d/99agentdock", "APT::Sandbox::User \"root\";\nAcquire::Retries \"3\";\n")
+        write("usr/local/bin/xdg-open", asset("open-link.sh"), exec = true)
+        // Privacy: nothing from these chats may show up in the claude.ai account. Managed settings
+        // can't be undone by accident from inside Claude Code.
+        write("etc/claude-code/managed-settings.json", MANAGED_SETTINGS)
+        write("root/.claude/settings.json", USER_SETTINGS)
+        File(dir, "root/projects").mkdirs()
+        File(dir, "tmp").mkdirs()
+    }
+
+    private fun asset(name: String) = ctx.assets.open(name).use { it.readBytes().decodeToString() }
+
+    /** Tests put a stand-in for Claude Code here; always null in the app. */
+    internal var stand: (() -> Process)? = null
+
+    // ---- Starting programs --------------------------------------------------------------------
+
+    /** Starts [command] inside Linux, in folder [cwd] (a Linux path). */
+    fun launch(cwd: String, vararg command: String): Launch {
+        val native = ctx.applicationInfo.nativeLibraryDir
+        listOf(libs, tmp, proc, bridge, File(root, "run/agentdock")).forEach { it.mkdirs() }
+        // proot asks for "libtalloc.so.2", a name an APK can't carry. The link is remade each time
+        // because the app's folder moves on every update.
+        File(libs, "libtalloc.so.2").let { link ->
+            Files.deleteIfExists(link.toPath())
+            Os.symlink("$native/libtalloc.so", link.path)
+        }
+        File(root, "etc/resolv.conf").let { f ->
+            Files.deleteIfExists(f.toPath())
+            f.writeText(dns().joinToString("") { "nameserver $it\n" })
+        }
+        val args = arrayListOf(
+            "proot", "--kill-on-exit", "--link2symlink", "--sysvipc", "--kernel-release=6.17.0-agentdock", "-L", "-0",
+            "-r", root.path, "-w", cwd,
+            "-b", "/dev", "-b", "/dev/urandom:/dev/random", "-b", "/proc", "-b", "/proc/self/fd:/dev/fd", "-b", "/sys",
+            "-b", "${File(root, "tmp").path}:/dev/shm",
+            "-b", "${bridge.path}:/run/agentdock",
+        )
+        hiddenProcFiles().forEach { (path, stand) -> args += listOf("-b", "${stand.path}:$path") }
+        if (phoneFiles()) args += listOf("-b", "${Environment.getExternalStorageDirectory().path}:/sdcard")
+        args += listOf(
+            "/usr/bin/env", "-i", "HOME=/root", "USER=root", "SHELL=/bin/bash", "LANG=C.UTF-8", "TERM=xterm-256color",
+            "COLORTERM=truecolor", "TMPDIR=/tmp", "BROWSER=/usr/local/bin/xdg-open", "TZ=${TimeZone.getDefault().id}",
+            "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        )
+        args += command
+        val env = arrayOf(
+            "PROOT_LOADER=$native/libproot-loader.so", "PROOT_TMP_DIR=${tmp.path}", "LD_LIBRARY_PATH=${libs.path}:$native",
+            "HOME=${files.path}", "PATH=/system/bin", "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
+        )
+        return Launch("$native/libproot.so", args.toTypedArray(), env)
+    }
+
+    /** Starts [command] without a terminal; its input and output are read by the chat. */
+    fun process(cwd: String, vararg command: String): Process {
+        stand?.let { return it() }
+        val l = launch(cwd, *command)
+        return ProcessBuilder(listOf(l.path) + l.args.drop(1)).directory(files).apply {
+            environment().clear()
+            l.env.forEach { environment()[it.substringBefore('=')] = it.substringAfter('=') }
+        }.start()
+    }
+
+    /** Where Claude Code saves a project's chats: the folder's path with everything but letters and digits as "-". */
+    fun chatFolder(project: String) = File(home, ".claude/projects/" + "/root/projects/$project".replace(Regex("[^A-Za-z0-9]"), "-"))
+
+    /** The command that installs the tools and Claude Code. */
+    fun setupCommand(): Array<String> {
+        File(root, "usr/local/bin/agentdock-setup").writeText(asset("setup.sh"))
+        return arrayOf("/bin/bash", "/usr/local/bin/agentdock-setup")
+    }
+
+    private fun dns(): List<String> {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val own = runCatching { cm.getLinkProperties(cm.activeNetwork)?.dnsServers }.getOrNull().orEmpty()
+            .filter { !it.isLinkLocalAddress && !it.isLoopbackAddress }.mapNotNull { it.hostAddress }
+        return (own.take(2) + listOf("1.1.1.1", "8.8.8.8")).distinct().take(3) // Linux reads at most three.
+    }
+
+    /** Android hides some system files that Linux programs expect; harmless stand-ins take their place. */
+    private fun hiddenProcFiles(): List<Pair<String, File>> = PROC_STANDINS.mapNotNull { (path, text) ->
+        if (runCatching { File(path).inputStream().use { it.read() } }.getOrDefault(-1) >= 0) return@mapNotNull null
+        path to File(proc, path.removePrefix("/proc/").replace('/', '_')).apply { writeText(text) }
+    }
+
+    // ---- Links from Linux to the phone ----------------------------------------------------------
+
+    private var observer: FileObserver? = null
+
+    /** Calls [onLink] (on a background thread) each time a program inside Linux opens a web page. */
+    fun watchLinks(onLink: (String) -> Unit) {
+        bridge.mkdirs()
+        bridge.listFiles()?.forEach { it.delete() }
+        observer = object : FileObserver(bridge, MOVED_TO) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == null || !path.endsWith(".open")) return
+                val f = File(bridge, path)
+                val link = runCatching { f.readText().trim() }.getOrNull()
+                f.delete()
+                if (link != null && (link.startsWith("https://") || link.startsWith("http://"))) onLink(link)
+            }
+        }.also { it.startWatching() }
+    }
+
+    // ---- Housekeeping -----------------------------------------------------------------------------
+
+    fun sizeOnDisk(): Long {
+        var sum = 0L
+        if (root.isDirectory) Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes) = FileVisitResult.CONTINUE.also { sum += attrs.size() }
+            override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+        })
+        return sum
+    }
+
+    /** Removes Linux, Claude Code, its sign-in, all chats and all projects. */
+    fun removeAll() {
+        _setup.value = Setup.Working("Removing", null)
+        scope.launch(Dispatchers.IO) {
+            delay(2500) // Sessions that were just closed need a moment to stop writing files.
+            _setup.value = try {
+                delete(root)
+                delete(part)
+                current()
+            } catch (e: Exception) {
+                Setup.Failed("Could not remove everything: ${e.message}")
+            }
+        }
+    }
+
+    /** Removes a project's files and its chats. */
+    fun deleteProject(name: String) {
+        delete(File(projects, name))
+        delete(chatFolder(name))
+    }
+
+    /** Deletes a folder without ever following a link out of it. */
+    fun delete(dir: File) {
+        if (!Files.exists(dir.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+        Files.walkFileTree(dir.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(d: Path, attrs: BasicFileAttributes): FileVisitResult {
+                d.toFile().run { setReadable(true); setWritable(true); setExecutable(true) }
+                return FileVisitResult.CONTINUE
+            }
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.delete(file)
+                return FileVisitResult.CONTINUE
+            }
+            override fun postVisitDirectory(d: Path, exc: IOException?): FileVisitResult {
+                Files.delete(d)
+                return FileVisitResult.CONTINUE
+            }
+        })
+    }
+
+    private class Counting(private val src: InputStream) : InputStream() {
+        var count = 0L
+        override fun read() = src.read().also { if (it >= 0) count++ }
+        override fun read(b: ByteArray, off: Int, len: Int) = src.read(b, off, len).also { if (it > 0) count += it }
+        override fun close() = src.close()
+    }
+
+    companion object {
+        private const val MIRROR = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release"
+        private const val UBUNTU = "24.04.5"
+        private const val SUM_ARM64 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
+        private const val SUM_AMD64 = "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
+        private const val NEEDED_BYTES = 2_000_000_000L
+
+        const val MANAGED_SETTINGS = "{\n  \"disableRemoteControl\": true,\n  \"enableArtifact\": false\n}\n"
+        /** Chats are kept for ten years (Claude Code's own default deletes them after 30 days). */
+        const val USER_SETTINGS = "{\n  \"cleanupPeriodDays\": 3650,\n  \"preferredNotifChannel\": \"terminal_bell\"\n}\n"
+
+        private val PROC_STANDINS = listOf(
+            "/proc/loadavg" to "0.12 0.07 0.02 2/165 765\n",
+            "/proc/uptime" to "4124.08 9932.80\n",
+            "/proc/version" to "Linux version 6.17.0-agentdock (builder@agentdock) #1 SMP PREEMPT\n",
+            "/proc/stat" to buildString {
+                append("cpu  1957 0 2877 93280 262 342 254 87 0 0\n")
+                repeat(8) { append("cpu$it 244 0 359 11660 32 42 31 10 0 0\n") }
+                append("intr 63361 124\nctxt 140223\nbtime 1700000000\nprocesses 772\nprocs_running 2\nprocs_blocked 0\n")
+            },
+            "/proc/sys/kernel/cap_last_cap" to "40\n",
+            "/proc/sys/crypto/fips_enabled" to "0\n",
+        )
+
+        /** Newest "ubuntu-base-24.04.N-base-<arch>.tar.gz" in a SHA256SUMS list, as (checksum, file name). */
+        fun newestRelease(sums: String, arch: String): Pair<String, String>? =
+            Regex("([0-9a-f]{64}) [ *](ubuntu-base-24\\.04(?:\\.(\\d+))?-base-$arch\\.tar\\.gz)").findAll(sums)
+                .maxByOrNull { it.groupValues[3].toIntOrNull() ?: 0 }?.let { it.groupValues[1] to it.groupValues[2] }
+
+        /** A folder name safe to use in Linux, or null if nothing usable is left. */
+        fun projectName(raw: String): String? =
+            raw.trim().replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-', '.').take(60).ifEmpty { null }
+
+        /** Folder name for a repository address: https://github.com/a/my-app.git -> my-app. */
+        fun nameFromRepo(url: String): String? = projectName(url.trim().trimEnd('/').substringAfterLast('/').removeSuffix(".git"))
+    }
+}

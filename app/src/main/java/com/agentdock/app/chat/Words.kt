@@ -1,0 +1,103 @@
+package com.agentdock.app.chat
+
+import org.json.JSONObject
+
+/** A changed line: '+' added, '-' removed, ' ' unchanged around it. */
+class DiffLine(val sign: Char, val text: String)
+
+/** Says in plain words what Claude does, and picks out the part worth looking at. */
+object Words {
+    private fun file(input: JSONObject): String =
+        input.str("file_path").ifEmpty { input.str("notebook_path").ifEmpty { input.str("path") } }.replace('\\', '/').trimEnd('/').substringAfterLast('/')
+
+    private fun site(url: String) = url.substringAfter("://").substringBefore('/').removePrefix("www.")
+
+    fun step(name: String, input: JSONObject, done: Boolean): String {
+        fun say(past: String, now: String, rest: String) = "${if (done) past else now} $rest".trim()
+        val f = file(input)
+        return when (name) {
+            "Read" -> say("Read", "Reading", f)
+            "Write" -> say("Wrote", "Writing", f)
+            "Edit", "MultiEdit", "NotebookEdit" -> say("Changed", "Changing", f)
+            "Bash", "PowerShell" -> input.str("description").ifEmpty { say("Ran", "Running", "a command") }
+            "Grep" -> say("Searched for", "Searching for", "\"${input.str("pattern").take(40)}\"")
+            "Glob", "LS" -> say("Looked for", "Looking for", "files")
+            "WebSearch" -> say("Searched the web for", "Searching the web for", "\"${input.str("query").take(60)}\"")
+            "WebFetch" -> say("Read", "Reading", site(input.str("url")))
+            "Task", "Agent" -> say("Helper finished:", "Helper working:", input.str("description"))
+            "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet" -> say("Updated", "Updating", "the to-do list")
+            "AskUserQuestion" -> say("Asked", "Asking", "you a question")
+            "ExitPlanMode" -> say("Made", "Making", "a plan")
+            "EnterPlanMode" -> say("Started", "Starting", "to plan")
+            else -> say("Used", "Using", name.substringAfterLast("__").replace('_', ' '))
+        }
+    }
+
+    /** The question on the permission card. */
+    fun ask(a: Ask): String {
+        val f = file(a.input)
+        return when (a.tool) {
+            "Bash", "PowerShell" -> "Run this command?"
+            "Write" -> "Save $f?"
+            "Edit", "MultiEdit", "NotebookEdit" -> "Change $f?"
+            "Read" -> "Read $f?"
+            "WebFetch" -> "Open ${site(a.input.str("url"))}?"
+            "WebSearch" -> "Search the web?"
+            "ExitPlanMode" -> "Ready to go with this plan?"
+            "AskUserQuestion" -> "Claude has a question"
+            else -> "Allow ${a.title.replace('_', ' ')}?"
+        }
+    }
+
+    /** What "always" would mean for this request, or null when it isn't offered. */
+    fun always(a: Ask): String? {
+        val first = a.suggestions?.optJSONObject(0) ?: return null
+        return if (first.str("type") == "setMode") "Allow all edits" else "Always allow"
+    }
+
+    /** The text behind a step: the command, address or search, without the parts already shown as a diff. */
+    fun detail(name: String, input: JSONObject): String = when (name) {
+        "Bash", "PowerShell" -> input.str("command")
+        "WebFetch" -> input.str("url")
+        "WebSearch" -> input.str("query")
+        "Grep" -> input.str("pattern")
+        "Glob" -> input.str("pattern")
+        "Read" -> input.str("file_path")
+        "Task", "Agent" -> input.str("prompt")
+        "TodoWrite" -> input.optJSONArray("todos")?.objects().orEmpty().joinToString("\n") {
+            val mark = when (it.str("status")) { "completed" -> "[x] "; "in_progress" -> "[>] "; else -> "[ ] " }
+            mark + it.str("content")
+        }
+        "Write", "Edit", "MultiEdit", "NotebookEdit", "ExitPlanMode", "AskUserQuestion" -> ""
+        else -> if (input.length() == 0) "" else input.toString(2)
+    }
+
+    fun diff(name: String, input: JSONObject): List<DiffLine> = when (name) {
+        "Write" -> input.str("content").trimEnd('\n').split('\n').map { DiffLine('+', it) }
+        "Edit" -> change(input.str("old_string"), input.str("new_string"))
+        "MultiEdit" -> input.optJSONArray("edits")?.objects().orEmpty().flatMap { change(it.str("old_string"), it.str("new_string")) }
+        "NotebookEdit" -> input.str("new_source").split('\n').map { DiffLine('+', it) }
+        else -> emptyList()
+    }
+
+    /** Keeps up to two unchanged lines on each side, so the change can be placed. */
+    fun change(old: String, new: String): List<DiffLine> {
+        val a = if (old.isEmpty()) emptyList() else old.trimEnd('\n').split('\n')
+        val b = if (new.isEmpty()) emptyList() else new.trimEnd('\n').split('\n')
+        var top = 0
+        while (top < a.size && top < b.size && a[top] == b[top]) top++
+        var end = 0
+        while (end < a.size - top && end < b.size - top && a[a.size - 1 - end] == b[b.size - 1 - end]) end++
+        return a.subList(maxOf(0, top - 2), top).map { DiffLine(' ', it) } +
+            a.subList(top, a.size - end).map { DiffLine('-', it) } +
+            b.subList(top, b.size - end).map { DiffLine('+', it) } +
+            a.subList(a.size - end, minOf(a.size, a.size - end + 2)).map { DiffLine(' ', it) }
+    }
+
+    fun mode(value: String) = when (value) {
+        "acceptEdits" -> "Edits allowed"
+        "plan" -> "Plan first"
+        "bypassPermissions", "dontAsk", "auto" -> "Automatic"
+        else -> "Ask first"
+    }
+}
