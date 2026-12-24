@@ -63,6 +63,20 @@ jobs:
           name: AgentDock-apk
           path: app/build/outputs/apk/release/*.apk
 
+      # Shown on the run's page, so nobody has to dig through the log.
+      - name: Name the failed tests
+        if: failure()
+        run: |
+          python3 - <<'EOF'
+          import glob, xml.etree.ElementTree as E
+          for f in glob.glob('app/build/test-results/**/*.xml', recursive=True):
+              for t in E.parse(f).iter('testcase'):
+                  for x in t.findall('failure'):
+                      at = [l.strip() for l in (x.text or '').splitlines() if 'com.agentdock' in l][:4]
+                      m = ((x.get('message') or '')[:700] + '\n' + '\n'.join(at)).replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                      print(f"::error title={t.get('name')}::{m}")
+          EOF
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

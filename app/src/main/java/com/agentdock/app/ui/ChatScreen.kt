@@ -815,7 +815,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         }
                     }
                     if (state.busy && !ready) FilledIconButton(onClick = onStop) { Icon(Icons.Outlined.Stop, "Stop") }
-                    else FilledIconButton(onClick = { 
+                    else FilledIconButton(onClick = {
                         val p = photos
                         val all = if (files.isEmpty()) text else (text.trim() + "\n\nAttached files:\n" + files.joinToString("\n") { "- $it" }).trim()
                         field.clearText(); photos = emptyList(); files = emptyList(); onSend(all, p)
