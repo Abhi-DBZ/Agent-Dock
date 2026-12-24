@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         locked.value = app.settings.lock.value
+        if (savedInstanceState == null) take(intent)
         lifecycleScope.launch {
             app.settings.direction.collect {
                 requestedOrientation = when (it) {
@@ -75,6 +76,33 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    /** A chat to show (from a notice or the widget), or something shared by another app. Nothing is sent without the person. */
+    private fun take(i: Intent) {
+        if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        when (i.action) {
+            SHOW_CHAT -> {
+                val parts = i.data?.schemeSpecificPart?.split('/') ?: return
+                if (parts.size != 3) return
+                if (parts[1] == "new") app.show(null) else app.chats.find(parts[1], parts[2])?.let(app::show)
+            }
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val uris = if (i.action == Intent.ACTION_SEND) listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)) else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                // Only what another app really hands over, never a path into this app's own files.
+                val files = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+                val text = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                if (text.isBlank() && files.isEmpty()) return
+                app.shared = AgentApp.Shared(text, files)
+                app.show(null)
+            }
+        }
+    }
+
     fun openLink(link: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)) }
             .onFailure { Toast.makeText(this, "No browser could open the link", Toast.LENGTH_LONG).show() }
@@ -85,6 +113,7 @@ class MainActivity : ComponentActivity() {
         app.visible = true
         Notices.clearAttention(this)
         app.updates.checkIfStale()
+        app.updateIfDone()
         val away = SystemClock.elapsedRealtime() - leftAt
         // A short trip (browser sign-in, copying a code) doesn't lock the app again.
         if (app.settings.lock.value && leftAt > 0 && away > GRACE_MS) locked.value = true
@@ -119,5 +148,8 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    private companion object { const val GRACE_MS = 60_000L }
+    companion object {
+        const val SHOW_CHAT = "com.agentdock.app.SHOW_CHAT"
+        private const val GRACE_MS = 60_000L
+    }
 }

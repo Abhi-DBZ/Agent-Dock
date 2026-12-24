@@ -6,7 +6,7 @@ import java.io.IOException
 import java.io.InputStream
 
 /** One entry of a tar archive. [type] is the raw tar type: '0' file, '5' folder, '2' symlink, '1' hard link. */
-data class TarEntry(val name: String, val type: Char, val mode: Int, val size: Long, val link: String)
+data class TarEntry(val name: String, val type: Char, val mode: Int, val size: Long, val link: String, val time: Long = 0)
 
 /** Reads a (decompressed) tar stream; enough for the official Ubuntu base image (ustar, GNU and pax names). */
 object Tar {
@@ -36,7 +36,7 @@ object Tar {
                     val prefix = if (text(head, 257, 5) == "ustar" && head[262] == 0.toByte()) text(head, 345, 155) else ""
                     val short = text(head, 0, 100)
                     val name = longName ?: if (prefix.isEmpty()) short else "$prefix/$short"
-                    val entry = TarEntry(name, type, number(head, 100, 8).toInt() and 0xFFF, size, longLink ?: text(head, 157, 100))
+                    val entry = TarEntry(name, type, number(head, 100, 8).toInt() and 0xFFF, size, longLink ?: text(head, 157, 100), number(head, 136, 12))
                     longName = null
                     longLink = null
                     onEntry(entry, body)
@@ -44,6 +44,49 @@ object Tar {
             }
             body.drain()
             skip(input, (BLOCK - size % BLOCK) % BLOCK)
+        }
+    }
+
+    /** Writes an archive [read] understands. [time] is in seconds. */
+    class Writer(private val out: java.io.OutputStream) {
+        fun add(name: String, type: Char, mode: Int, time: Long, size: Long = 0, link: String = "", body: InputStream? = null) {
+            if (name.toByteArray().size > 100) long('L', name)
+            if (link.toByteArray().size > 100) long('K', link)
+            head(name, type, mode, time, size, link)
+            if (size > 0) copy(body!!, size)
+        }
+
+        /** Two empty blocks end the archive. */
+        fun end() { out.write(ByteArray(BLOCK * 2)); out.flush() }
+
+        private fun long(type: Char, value: String) {
+            val b = value.toByteArray() + 0
+            head("././@LongLink", type, 0, 0, b.size.toLong(), "")
+            copy(b.inputStream(), b.size.toLong())
+        }
+
+        private fun head(name: String, type: Char, mode: Int, time: Long, size: Long, link: String) {
+            val h = ByteArray(BLOCK)
+            fun put(off: Int, len: Int, b: ByteArray) = b.copyInto(h, off, 0, minOf(len, b.size))
+            fun number(off: Int, len: Int, v: Long) = put(off, len, v.toString(8).padStart(len - 1, '0').toByteArray())
+            put(0, 100, name.toByteArray()); number(100, 8, mode.toLong()); number(108, 8, 0); number(116, 8, 0)
+            number(124, 12, size); number(136, 12, time.coerceAtLeast(0)); h[156] = type.code.toByte(); put(157, 100, link.toByteArray())
+            put(257, 8, "ustar  ".toByteArray())
+            put(148, 8, "        ".toByteArray())
+            put(148, 7, (h.sumOf { it.toInt() and 0xFF }.toString(8).padStart(6, '0') + "\u0000").toByteArray())
+            out.write(h)
+        }
+
+        /** Always exactly [size] bytes: a file Claude is still writing to may have changed since it was measured. */
+        private fun copy(body: InputStream, size: Long) {
+            val buf = ByteArray(64 * 1024)
+            var left = size
+            while (left > 0) {
+                val n = body.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+                if (n < 0) { buf.fill(0); while (left > 0) { val k = minOf(left, buf.size.toLong()).toInt(); out.write(buf, 0, k); left -= k }; break }
+                out.write(buf, 0, n); left -= n
+            }
+            out.write(ByteArray(((BLOCK - size % BLOCK) % BLOCK).toInt()))
         }
     }
 

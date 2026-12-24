@@ -212,4 +212,74 @@ class ChatTest {
         val ask = Ask("a", "Bash", JSONObject(), "Bash", null)
         assertEquals(Doing.WAITING, Doing.of(ChatState(busy = true, asks = listOf(ask)), false))
     }
+
+    @Test fun keepsWaitingMessagesApart() {
+        val log = ChatLog()
+        log.user("first", uuid = "a")
+        assertFalse((log.snapshot().items[0] as UserItem).queued)
+        log.user("second", uuid = "b"); log.user("third", uuid = "c")
+        assertTrue(log.snapshot().items.drop(1).all { (it as UserItem).queued })
+        log.askCancel("r1", "b")
+        log.accept(json("{'type':'control_response','response':{'subtype':'success','request_id':'r1','response':{'cancelled':true}}}"))
+        assertEquals(listOf("first", "third"), log.snapshot().items.map { (it as UserItem).text })
+        log.accept(json("{'type':'assistant','message':{'content':[{'type':'text','text':'Answer'}]}}"))
+        log.accept(json("{'type':'result','result':'Answer','queued_turn_count':1}"))
+        assertEquals("the answer isn't shown twice", 1, log.snapshot().items.count { it is TextItem })
+        assertTrue(log.snapshot().busy)
+        log.accept(json("{'type':'user','isReplay':true,'uuid':'c','message':{'role':'user','content':[{'type':'text','text':'third'}]}}"))
+        val last = log.snapshot().items.last() as UserItem
+        assertEquals("third", last.text); assertFalse(last.queued)
+        log.askCancel("r2", "c")
+        log.accept(json("{'type':'control_response','response':{'subtype':'success','request_id':'r2','response':{'cancelled':false}}}"))
+        assertEquals("too late: it stays", "third", (log.snapshot().items.last() as UserItem).text)
+    }
+
+    @Test fun keepsPicturesAndReadsThemInText() {
+        val log = ChatLog("s") { "file-$it" }
+        log.load(sequenceOf("{'type':'user','message':{'role':'user','content':[{'type':'image','source':{'type':'base64','data':'AAA'}},{'type':'text','text':'look'}]}}",
+            "{'type':'assistant','message':{'content':[{'type':'tool_use','id':'t','name':'Read','input':{'file_path':'/x.png'}}]}}",
+            "{'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'t','content':[{'type':'image','source':{'type':'base64','data':'BBB'}}]}]}}").map { it.replace('\'', '"') })
+        val items = log.snapshot().items
+        assertEquals(listOf("file-AAA"), (items[0] as UserItem).pictures)
+        assertEquals(listOf("file-BBB"), (items[1] as ToolItem).pictures)
+        assertEquals(listOf(Block.Para("See:"), Block.Image("A cat", "/root/my cat.png")), Markdown.parse("See:\n![A cat](/root/my cat.png)"))
+        assertTrue(Markdown.parse("Text with ![x](y.png) inside").single() is Block.Para)
+    }
+
+    @Test fun looksOnlyInWhatWasWritten() {
+        val f = File.createTempFile("chat", ".jsonl")
+        try {
+            f.writeText("{'type':'user','message':{'content':'Plan my holiday'}}\n{'type':'assistant','message':{'content':[{'type':'tool_use','id':'t','name':'Read','input':{'file_path':'/zebra'}},{'type':'text','text':'Try Lisbon'}]}}".replace('\'', '"'))
+            assertTrue(Chats.mentions(f, "HOLIDAY")); assertTrue(Chats.mentions(f, "lisbon")); assertFalse(Chats.mentions(f, "zebra"))
+        } finally { f.delete() }
+    }
+
+    @Test fun worksOutTheNextRun() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        fun at(d: Int, h: Int) = java.time.ZonedDateTime.of(2026, 12, d, h, 0, 0, 0, zone) // The 25th is a Friday.
+        val t = com.agentdock.app.data.Task("i", "n", "p", 9, 0, setOf(1, 5), "auto")
+        assertEquals(at(25, 9), t.next(at(25, 8))); assertEquals(at(28, 9), t.next(at(25, 9))); assertNull(t.copy(days = emptySet()).next(at(25, 8)))
+        assertEquals(listOf(t), com.agentdock.app.data.Task.list("[${t.json()}]")); assertTrue(com.agentdock.app.data.Task.list("broken").isEmpty())
+    }
+
+    @Test fun readsWhatGitSays() {
+        val g = com.agentdock.app.data.GitHub
+        for (u in listOf("https://github.com/a/b.git", "https://x@github.com/a/b", "git@github.com:a/b.git", "ssh://git@github.com/a/b/")) assertEquals("a/b", g.repo(u))
+        for (u in listOf("https://github.com.evil.com/a/b", "https://evil.com/github.com/a/b", "https://github.com/a/b/c", "")) assertNull(g.repo(u))
+        val s = g.status("## main...origin/main [ahead 2, behind 1]\n M app/a.kt\n?? .env\n")
+        assertEquals("main", s.branch); assertEquals(2, s.ahead); assertEquals(1, s.behind); assertEquals(listOf("app/a.kt", ".env"), s.changes)
+        assertEquals(0, g.status("## main...origin/main").ahead); assertNull(g.status("## feature/x").ahead); assertEquals("main", g.status("## No commits yet on main").branch)
+        assertTrue(g.secret("x/.env")); assertTrue(g.secret("key/id_rsa")); assertFalse(g.secret(".env.example")); assertFalse(g.secret("Main.kt"))
+    }
+
+    @Test fun pagesSeeOnlyTheirFolder() {
+        val dir = java.nio.file.Files.createTempDirectory("page").toFile()
+        try {
+            val site = File(dir, "site").apply { mkdirs() }
+            File(site, "index.html").writeText("x"); File(dir, "secret").writeText("x")
+            java.nio.file.Files.createSymbolicLink(File(site, "out").toPath(), File(dir, "secret").toPath())
+            assertEquals("index.html", com.agentdock.app.ui.pageFile(site, "/")?.name)
+            assertNull(com.agentdock.app.ui.pageFile(site, "/../secret")); assertNull(com.agentdock.app.ui.pageFile(site, "/out"))
+        } finally { dir.deleteRecursively() }
+    }
 }

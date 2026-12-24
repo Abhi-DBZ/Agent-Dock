@@ -4,9 +4,14 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import com.agentdock.app.chat.Chat
 import com.agentdock.app.chat.Chats
+import com.agentdock.app.data.Backup
+import com.agentdock.app.data.GitHub
+import com.agentdock.app.data.Schedules
 import com.agentdock.app.data.Settings
+import com.agentdock.app.data.Task
 import com.agentdock.app.data.Updates
 import com.agentdock.app.linux.Linux
 import com.agentdock.app.linux.Session
@@ -23,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.Properties
 
@@ -32,15 +39,62 @@ class AgentApp : Application() {
     val updates by lazy { Updates(this, scope, version()) }
     val linux by lazy { Linux(this, scope) { settings.phoneFiles.value && hasPhoneFiles() } }
     val sessions by lazy {
-        Sessions(linux, onBell = { if (!visible) Notices.attention(this, it.title, false) }, onChange = { keepAlive() })
+        Sessions(linux, onBell = { if (!visible) Notices.bell(this, it.title) }, onChange = { keepAlive() })
     }
 
     val chats by lazy {
         Chats(linux, settings, scope,
-            onWaiting = { chat, finished -> if (!visible) Notices.attention(this, if (Chats.isQuick(chat.project)) "Tap to open the chat" else chat.project, finished) },
-            onBusy = { scope.launch { keepAlive() } },
-            onScreen = { chat })
+            onWaiting = { chat, finished -> if (!visible) Notices.attention(this, chat, finished) },
+            onBusy = { scope.launch { keepAlive(); updateIfDone(); ChatsWidget.refresh(this@AgentApp) } },
+            onScreen = { chat }, onAnswered = { Notices.clear(this, it.id) })
     }
+
+    val schedules by lazy { Schedules(this) }
+    val github by lazy { GitHub(this, linux) }
+    val backup by lazy {
+        Backup(this, scope, linux,
+            extras = { JSONObject().put("pinned", JSONArray(settings.pinned.value)).put("prompts", JSONArray(settings.prompts.value)).put("tasks", JSONArray(schedules.tasks.value.map { it.json() })) },
+            useExtras = { j ->
+                fun texts(k: String) = j.optJSONArray(k)?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
+                settings.setPinned(settings.pinned.value + texts("pinned"))
+                settings.setPrompts((settings.prompts.value + texts("prompts")).distinct())
+                // Tasks come back switched off, so nothing starts by itself without the person knowing.
+                val known = schedules.tasks.value.map { it.id }
+                schedules.store(schedules.tasks.value + Task.list(j.optJSONArray("tasks")?.toString()).filter { it.id !in known }.map { it.copy(on = false) })
+            })
+    }
+
+    /** Whether closing the app now would interrupt something. */
+    fun busy() = chats.working() > 0 || sessions.open.value.any { !it.ended.value } || backup.state.value is Backup.State.Working
+
+    /** Starts an update that was waiting for Claude; Android only shows its installer while the app is on screen. */
+    fun updateIfDone() { updates.whenDone.value?.let { if (visible && !busy()) updates.install(it) } }
+
+    fun runTask(t: Task) {
+        if (linux.setup.value !is Setup.Ready) return
+        chats.scheduled(t.name, t.prompt, t.mode)
+        keepAlive() // At once: the alarm only allows starting this for a moment.
+    }
+
+    /** Something another app shared, waiting for the message box of a new chat. */
+    class Shared(val text: String, val files: List<Uri>)
+    var shared by mutableStateOf<Shared?>(null)
+
+    /** Brings a chat on screen; null starts a new one. */
+    fun show(next: Chat?) {
+        if (linux.setup.value !is Setup.Ready) return
+        val to = next ?: chats.quick()
+        chat?.let { if (it !== to) chats.leave(it) }
+        terminal = null; inSettings = false; page = null; chat = to
+    }
+
+    /** Pages that open over a chat or the settings. */
+    sealed interface Page {
+        data object Tasks : Page
+        class GitHub(val project: String) : Page
+        class Web(val dir: File, val name: String) : Page
+    }
+    var page by mutableStateOf<Page?>(null)
 
     /** What is on screen. Kept here so locking the app doesn't lose the place. */
     var chat by mutableStateOf<Chat?>(null)
@@ -63,12 +117,14 @@ class AgentApp : Application() {
             setProperty("cursor", "#8FD3CB")
         })
         linux.watchLinks { pendingLink.value = it }
+        scope.launch(Dispatchers.IO) { schedules.arm() }
         scope.launch { linux.setup.map { it is Setup.Working }.distinctUntilChanged().collect { keepAlive() } }
+        scope.launch { backup.state.map { it is Backup.State.Working }.distinctUntilChanged().collect { keepAlive() } }
     }
 
     private fun keepAlive() {
         val running = sessions.open.value.count { !it.ended.value } + chats.working()
-        if (running > 0 || linux.setup.value is Setup.Working) KeepAliveService.start(this, running) else KeepAliveService.stop(this)
+        if (running > 0 || linux.setup.value is Setup.Working || backup.state.value is Backup.State.Working) KeepAliveService.start(this, running) else KeepAliveService.stop(this)
     }
 
     fun hasPhoneFiles() = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED

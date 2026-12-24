@@ -6,12 +6,17 @@ import java.time.OffsetDateTime
 
 /** One thing shown in the chat. */
 sealed interface Item { val key: String }
-data class UserItem(override val key: String, val text: String, val photos: Int = 0) : Item
+/** [pictures] are files to show. [queued] is a message Claude hasn't read yet; [uuid] is its name in Claude Code. */
+data class UserItem(
+    override val key: String, val text: String, val photos: Int = 0, val pictures: List<String> = emptyList(),
+    val queued: Boolean = false, val uuid: String = "",
+) : Item
 data class TextItem(override val key: String, val text: String, val live: Boolean = false) : Item
 data class ThoughtItem(override val key: String, val text: String, val live: Boolean = false) : Item
 /** Something Claude did. [result] stays null until it is finished; [steps] counts a helper agent's own steps. */
 data class ToolItem(
     override val key: String, val name: String, val input: JSONObject, val result: String? = null, val failed: Boolean = false, val steps: Int = 0,
+    val pictures: List<String> = emptyList(),
 ) : Item
 data class NoticeItem(override val key: String, val text: String, val error: Boolean = false, val signIn: Boolean = false) : Item
 
@@ -51,8 +56,9 @@ internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNu
 /**
  * Turns Claude Code's messages (stream-json, one JSON object per line) into what the chat shows.
  * Not thread safe: the owner guards it. [prefix] keeps the keys of a separately read chat apart.
+ * [keep] stores a picture (base64) and gives its file.
  */
-class ChatLog(private val prefix: String = "") {
+class ChatLog(private val prefix: String = "", private val keep: (String) -> String? = { null }) {
     private val items = ArrayList<Item>()
     private val asks = ArrayList<Ask>()
     private var next = 0
@@ -75,12 +81,23 @@ class ChatLog(private val prefix: String = "") {
         return i >= 0
     }
 
-    fun user(text: String, photos: Int = 0) {
-        items += UserItem(key("u"), text, photos)
+    fun user(text: String, photos: Int = 0, pictures: List<String> = emptyList(), uuid: String = "") {
+        items += UserItem(key("u"), text, photos, pictures, queued = state.busy && uuid.isNotEmpty(), uuid = uuid)
         state = state.copy(busy = true)
     }
 
     fun notice(text: String, error: Boolean = false, signIn: Boolean = false) { items += NoticeItem(key("n"), text, error, signIn) }
+
+    private val cancels = HashMap<String, String>()
+    fun askCancel(requestId: String, uuid: String) { cancels[requestId] = uuid }
+
+    /** Claude has read a waiting message: it moves to where the conversation is now. */
+    private fun read(uuid: String) {
+        val i = items.indexOfLast { it is UserItem && it.queued && it.uuid == uuid }
+        if (i >= 0) items += (items.removeAt(i) as UserItem).copy(queued = false)
+    }
+
+    private fun nothingWaits() = items.forEachIndexed { i, it -> if (it is UserItem && it.queued) items[i] = it.copy(queued = false) }
 
     private val modesAsked = HashMap<String, String>()
 
@@ -99,6 +116,7 @@ class ChatLog(private val prefix: String = "") {
     /** The program ended: nothing is live any more. */
     fun ended() {
         settle()
+        nothingWaits()
         state = state.copy(busy = false)
     }
 
@@ -120,7 +138,7 @@ class ChatLog(private val prefix: String = "") {
         when (m.str("type")) {
             "stream_event" -> if (m.isNull("parent_tool_use_id")) stream(m.optJSONObject("event") ?: return null)
             "assistant" -> assistant(m)
-            "user" -> user(m)
+            "user" -> if (m.optBoolean("isReplay")) read(m.str("uuid")) else user(m)
             "result" -> result(m)
             "system" -> when (m.str("subtype")) {
                 "init", "status" -> m.str("permissionMode").takeIf { it.isNotEmpty() }?.let { state = state.copy(mode = it) }
@@ -132,6 +150,10 @@ class ChatLog(private val prefix: String = "") {
             "control_request" -> return request(m)
             "control_cancel_request" -> answered(m.str("request_id"))
             "control_response" -> m.optJSONObject("response")?.let { r ->
+                cancels.remove(r.str("request_id"))?.let { uuid ->
+                    if (r.optJSONObject("response")?.optBoolean("cancelled") == true) items.removeAll { it is UserItem && it.uuid == uuid } else read(uuid)
+                    return null
+                }
                 val before = modesAsked.remove(r.str("request_id"))
                 if (before != null && r.str("subtype") == "error") {
                     notice("${Words.mode(state.mode)} mode isn't available with this model or account, so it's back to ${Words.mode(before)}.")
@@ -246,20 +268,24 @@ class ChatLog(private val prefix: String = "") {
         val content = m.optJSONObject("message")?.optJSONArray("content")?.objects().orEmpty()
         for (b in content) when (b.str("type")) {
             "tool_result" -> replace(b.str("tool_use_id")) {
-                (it as? ToolItem)?.copy(result = plain(b.opt("content")), failed = b.optBoolean("is_error")) ?: it
+                (it as? ToolItem)?.copy(result = plain(b.opt("content")), failed = b.optBoolean("is_error"),
+                    pictures = (b.opt("content") as? JSONArray)?.let(::pictures).orEmpty()) ?: it
             }
             "text" -> if (b.str("text").startsWith(INTERRUPTED)) notice("Stopped")
         }
     }
 
+    private fun pictures(blocks: JSONArray) = blocks.objects().filter { it.str("type") == "image" }
+        .mapNotNull { b -> b.optJSONObject("source")?.str("data")?.takeIf { it.isNotEmpty() }?.let(keep) }
+
     private fun plain(c: Any?): String = when (c) {
         is String -> c
-        is JSONArray -> c.objects().joinToString("\n") { if (it.str("type") == "text") it.str("text") else "[${it.str("type")}]" }
+        is JSONArray -> c.objects().filter { it.str("type") != "image" }.joinToString("\n") { if (it.str("type") == "text") it.str("text") else "[${it.str("type")}]" }
         else -> ""
     }.take(MAX_RESULT)
 
     private fun result(m: JSONObject) {
-        val turn = items.takeLastWhile { it !is UserItem }
+        val turn = items.filterNot { it is UserItem && it.queued }.takeLastWhile { it !is UserItem }
         val aborted = m.str("terminal_reason").startsWith("aborted")
         if (m.optBoolean("is_error") && !aborted) {
             if (turn.none { it is NoticeItem && it.error }) {
@@ -270,7 +296,9 @@ class ChatLog(private val prefix: String = "") {
             items += TextItem(key("t"), m.str("result")) // Answers to /commands come only here.
         }
         settle()
-        state = state.copy(busy = m.optInt("queued_turn_count") > 0)
+        val more = m.optInt("queued_turn_count") > 0
+        if (!more) nothingWaits()
+        state = state.copy(busy = more)
     }
 
     /** Fills the chat from a saved one (Claude Code's own .jsonl file). */
@@ -283,7 +311,9 @@ class ChatLog(private val prefix: String = "") {
                 "assistant" -> assistant(m)
                 "user" -> {
                     user(m)
-                    typed(m)?.let { (text, photos) -> items += UserItem(key("u"), text, photos) }
+                    typed(m)?.let { (text, photos) ->
+                        items += UserItem(key("u"), text, photos, if (photos == 0) emptyList() else m.optJSONObject("message")?.optJSONArray("content")?.let(::pictures).orEmpty())
+                    }
                 }
             }
         }

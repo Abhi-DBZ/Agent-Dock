@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the downloaded update can be handed to Android's installer; nothing else is shared. -->
+<!-- The downloaded update for Android's installer, and copies of files the person chose to share. Nothing else. -->
 <paths>
     <cache-path name="update" path="update/" />
+    <cache-path name="share" path="share/" />
 </paths>

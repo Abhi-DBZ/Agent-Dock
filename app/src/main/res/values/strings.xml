@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AgentDock</string>
+    <string name="widget_new">New chat</string>
+    <string name="widget_empty">Your chats show up here</string>
+    <string name="widget_about">Start a chat, and see which ones are working or done</string>
 </resources>

@@ -58,7 +58,11 @@ class Updates(private val ctx: Context, private val scope: CoroutineScope, priva
         }
     }
 
+    /** Set when the update should start by itself once Claude has nothing left to do. */
+    val whenDone = MutableStateFlow<Release?>(null)
+
     fun install(r: Release) {
+        whenDone.value = null
         if (_state.value is Update.Downloading) return
         if (!ctx.packageManager.canRequestPackageInstalls()) {
             ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.6
+
+**Your work is safer**
+
+- Settings > Backup saves all chats and projects in one file, and brings them back. Restoring only adds what is missing
+- An update can wait until Claude is done instead of stopping it
+
+**Chatting**
+
+- Pictures show in the chat: yours, and the ones Claude makes or looks at
+- Attach any file with the + button, and find the files Claude made under Files. Web pages open right in the app
+- A message Claude hasn't read yet is marked, and can be cancelled
+- Hold a message to copy, share, select or edit it and send it again
+- Saved prompts for requests you use often
+- Find words in a chat, search all chats, and pin the important ones. The list no longer stops at 40
+
+**Around the app**
+
+- Every chat has its own notification, and commands can be allowed or refused right there
+- Share text, links, photos or files from other apps to AgentDock
+- Scheduled tasks: Claude does something at a time you set
+- A home screen widget with your newest chats
+- GitHub: see what changed, commit, push and follow the build
+
 ## v0.5
 
 - The message box is tidier: the way of working, the model and the effort sit side by side under it, and none is cut off

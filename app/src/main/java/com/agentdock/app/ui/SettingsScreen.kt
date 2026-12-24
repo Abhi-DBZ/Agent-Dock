@@ -16,13 +16,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -32,6 +35,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -40,6 +45,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -57,7 +63,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.agentdock.app.AgentApp
 import com.agentdock.app.app
+import com.agentdock.app.data.Backup
 import com.agentdock.app.data.Settings
 import com.agentdock.app.data.Update
 import com.agentdock.app.linux.Part
@@ -100,6 +108,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         s.setPhoneFiles(app.hasPhoneFiles())
         if (!app.hasPhoneFiles()) Toast.makeText(ctx, "Android didn't allow it, so this stays off", Toast.LENGTH_LONG).show()
     }
+    val login by app.github.login.collectAsState()
+    val backup by app.backup.state.collectAsState()
+    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { if (it != null) app.backup.save(it) }
+    val restoreFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) app.backup.restore(it) }
     val wallpaper = dynamic && Build.VERSION.SDK_INT >= 31
 
     val scroll = rememberScrollState()
@@ -146,6 +158,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 item(Icons.Outlined.Storage, "Storage", "See what the files are for and choose what to remove",
                     value = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) } ?: "Counting") { storage = true }
             }
+            Group("Backup") {
+                item(Icons.Outlined.Backup, "Save a backup", "All chats and projects in one file, without your sign-in") { saveTo.launch("AgentDock-${java.time.LocalDate.now()}.tar.gz") }
+                item(Icons.Outlined.Restore, "Restore a backup", "Adds what is missing. Nothing on the phone is replaced") { restoreFrom.launch(arrayOf("*/*")) }
+            }
+            Group("More") {
+                item(Icons.Outlined.Schedule, "Scheduled tasks", "Let Claude do something at a set time") { app.page = AgentApp.Page.Tasks }
+                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Connect it to commit and push from the app" else "Tap to disconnect", value = login ?: "Connect") { dialog = "github" }
+            }
             Group("Appearance") {
                 item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
                     Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
@@ -171,7 +191,19 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         }
     }
 
+    when (val b = backup) {
+        is Backup.State.Working -> AlertDialog(onDismissRequest = {}, title = { Text("Backup") }, confirmButton = {},
+            text = { Column { Text(b.text, Modifier.padding(bottom = 14.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) } })
+        is Backup.State.Done -> Info(if (b.failed) "Backup problem" else "Backup", b.text) { app.backup.close() }
+        Backup.State.Idle -> Unit
+    }
     when (dialog) {
+        "github" -> if (login == null) ConnectGitHub { dialog = "" } else AlertDialog(
+            onDismissRequest = { dialog = "" }, title = { Text("Disconnect GitHub?") },
+            text = { Text("The token is removed from this phone. To end it everywhere, delete it on GitHub too.") },
+            confirmButton = { TextButton(onClick = { dialog = ""; app.github.disconnect() }) { Text("Disconnect") } },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } },
+        )
         "theme" -> ChoiceDialog("Theme", listOf(Settings.MODE_SYSTEM to "Follow system", Settings.MODE_LIGHT to "Light", Settings.MODE_DARK to "Dark"),
             selected = mode, onDismiss = { dialog = "" }) { s.setThemeMode(it); dialog = "" }
         "direction" -> ChoiceDialog("Screen direction", listOf(Settings.PORTRAIT to "Portrait", Settings.LANDSCAPE to "Landscape", Settings.TURNS to "Turn with phone"),

@@ -8,6 +8,7 @@ sealed interface Block {
     data class Quote(val text: String) : Block
     data class Table(val rows: List<List<String>>) : Block
     data object Rule : Block
+    data class Image(val alt: String, val src: String) : Block
 }
 
 /** Splits Claude's replies (Markdown) into blocks. Copes with text that is still arriving. */
@@ -17,6 +18,8 @@ object Markdown {
     private val RULE = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
     private val FENCE = Regex("^\\s*(`{3,}|~{3,})\\s*([^`]*)$")
     private val TABLE_LINE = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+
+    private val IMAGE = Regex("^\\s*!\\[([^\\]]*)]\\(<?([^)>]+?)>?\\)\\s*$")
 
     fun parse(text: String): List<Block> {
         val out = ArrayList<Block>()
@@ -49,6 +52,7 @@ object Markdown {
             when {
                 line.isBlank() -> flush()
                 heading != null -> { flush(); out += Block.Heading(heading.groupValues[1].length, heading.groupValues[2]) }
+                IMAGE.matches(line) -> { flush(); val (alt, src) = IMAGE.find(line)!!.destructured; out += Block.Image(alt, src) }
                 RULE.matches(line) -> { flush(); out += Block.Rule }
                 bullet != null -> {
                     flush()

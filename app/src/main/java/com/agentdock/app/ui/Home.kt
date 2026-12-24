@@ -16,18 +16,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -46,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.text.format.DateUtils
+import com.agentdock.app.AgentApp
 import com.agentdock.app.app
 import com.agentdock.app.chat.Chat
 import com.agentdock.app.chat.Chats
@@ -53,6 +59,7 @@ import com.agentdock.app.chat.Limit
 import com.agentdock.app.chat.PastChat
 import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,6 +83,17 @@ fun HomeMenu(
     LaunchedEffect(showing, chat) { if (showing) chat.askUsage() }
     val done by app.chats.done.collectAsState()
     LaunchedEffect(showing, reload, open, done) { if (showing) chats = withContext(Dispatchers.IO) { app.chats.recent() } }
+    val pinned by app.settings.pinned.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<PastChat?>(null) }
+    LaunchedEffect(showing) { if (!showing) query = "" }
+    var found by remember { mutableStateOf<List<PastChat>?>(null) }
+    LaunchedEffect(query, chats) {
+        if (query.isBlank()) { found = null; return@LaunchedEffect }
+        delay(250) // Until the typing pauses.
+        found = withContext(Dispatchers.IO) { app.chats.search(chats, query.trim()) }
+    }
+    val listed = found ?: chats.sortedByDescending { it.id in pinned }
     fun close() { scope.launch { drawer.close() } }
 
     ModalNavigationDrawer(
@@ -87,16 +105,20 @@ fun HomeMenu(
                     NavigationDrawerItem({ Text("New chat") }, false, { close(); onSwitch(app.chats.quick()) }, icon = { Icon(Icons.Outlined.AddComment, null) })
                     NavigationDrawerItem({ Text("New project") }, false, { close(); adding = true }, icon = { Icon(Icons.Outlined.CreateNewFolder, null) })
                     NavigationDrawerItem({ Text("Projects") }, false, onProjects, icon = { Icon(Icons.Outlined.Folder, null) })
+                    NavigationDrawerItem({ Text("Scheduled tasks") }, false, { app.page = AgentApp.Page.Tasks }, icon = { Icon(Icons.Outlined.Schedule, null) })
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                if (chats.size > 1 || query.isNotEmpty()) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), placeholder = { Text("Search chats") },
+                    singleLine = true, shape = RoundedCornerShape(24.dp), leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } })
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
                     item {
-                        Text(if (chats.isEmpty()) "Your chats show up here" else "Chats", style = MaterialTheme.typography.labelLarge,
+                        Text(if (chats.isEmpty()) "Your chats show up here" else if (found?.isEmpty() == true) "No chat has that in it" else "Chats", style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
                     }
-                    items(chats, key = { it.project + "/" + it.id }) { p ->
+                    items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
-                        PastRow(p, current,
+                        PastRow(p, current, pinned = p.id in pinned, onPin = { app.settings.setPinned(if (p.id in pinned) pinned - p.id else pinned + p.id) }, onRename = { renaming = p },
                             onClick = { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }, onDelete = { deleting = p })
                     }
                 }
@@ -126,6 +148,12 @@ fun HomeMenu(
         confirmButton = { TextButton(onClick = { usage = false }) { Text("Close") } },
         dismissButton = { TextButton(onClick = { chat.askUsage() }) { Text("Refresh") } },
     )
+    renaming?.let { p ->
+        RenameDialog(p.title, onDismiss = { renaming = null }) { new ->
+            renaming = null
+            scope.launch { withContext(Dispatchers.IO) { runCatching { app.chats.rename(p.project, p.id, new) } }; reload++ }
+        }
+    }
     if (adding) NewProject(onDismiss = { adding = false }, onSwitch, onTerminal)
     deleting?.let { p ->
         AlertDialog(

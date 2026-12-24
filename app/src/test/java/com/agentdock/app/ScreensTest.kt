@@ -14,7 +14,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -177,8 +179,9 @@ class ScreensTest {
         assertTrue("an unused chat is used again", app.chat === draft)
         rule.onNodeWithContentDescription("Menu").performClick()
         shows("Birthday card")
-        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Delete chat").fetchSemanticsNodes().size == 2 }
-        rule.onAllNodesWithContentDescription("Delete chat").onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Chat actions").fetchSemanticsNodes().size == 2 }
+        rule.onAllNodesWithContentDescription("Chat actions").onFirst().performClick()
+        rule.onNodeWithText("Delete chat").performClick()
         shows("Files Claude made in it are deleted too.")
         rule.onNodeWithText("Delete").performClick()
         rule.waitUntil(5_000) { !saved.exists() && name !in quickFolders() }
@@ -220,7 +223,7 @@ class ScreensTest {
 
     @Test fun pastesAnImageAndPicksAMode() {
         shows("Just start typing")
-        rule.onNodeWithContentDescription("Add pictures").performClick()
+        rule.onNodeWithContentDescription("Add").performClick()
         shows("No copied image to paste")
         rule.onNodeWithText("Message Claude").performClick() // Closes the menu.
         rule.waitForIdle()
@@ -234,7 +237,7 @@ class ScreensTest {
         rule.onNodeWithText("Auto").performClick()
         rule.waitUntil(5_000) { app.chat!!.state.value.mode == "auto" }
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Add pictures").performClick()
+        rule.onNodeWithContentDescription("Add").performClick()
         shows("Paste image")
         rule.onNodeWithText("Paste image").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Picture to send").fetchSemanticsNodes().size == 1 }
@@ -404,5 +407,170 @@ class ScreensTest {
         rule.runOnUiThread { app.settings.setDirection(com.agentdock.app.data.Settings.LANDSCAPE) }
         rule.waitForIdle()
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, rule.activity.requestedOrientation)
+    }
+
+    private fun gone(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
+
+    @Test fun findsAndPinsChats() {
+        for ((id, title) in listOf("11111111" to "Birthday card", "22222222" to "Tax letter")) {
+            File(app.linux.projects, "chat-$id").mkdirs()
+            File(app.linux.chatFolder("chat-$id").apply { mkdirs() }, "$id-0000-4000-8000-000000000000.jsonl").writeText(
+                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"About the ${if (id[0] == '1') "balloons" else "invoice"}\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"$title\"}")
+        }
+        shows("Just start typing")
+        rule.onNodeWithContentDescription("Menu").performClick()
+        shows("Search chats"); shows("Tax letter"); picture("30-menu")
+        rule.onNode(hasSetTextAction() and hasText("Search chats")).performTextInput("BALLOON")
+        // The list behind the menu still has it.
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Tax letter").fetchSemanticsNodes().size == 1 && rule.onAllNodesWithText("Birthday card").fetchSemanticsNodes().size == 2 }
+        rule.onAllNodesWithContentDescription("Chat actions").onFirst().performClick()
+        rule.onNodeWithText("Pin to top").performClick()
+        rule.onNodeWithContentDescription("Clear search").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Tax letter").fetchSemanticsNodes().size == 2 }; picture("31-pinned")
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().size == 1 }
+        val tops = listOf("Birthday card", "Tax letter").map { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().maxOf { it.boundsInRoot.top } }
+        assertTrue(tops[0] < tops[1])
+    }
+
+    @Test fun findsInAChatAndActsOnAMessage() {
+        shows("Portfolio page"); rule.onNodeWithText("Portfolio page").performClick()
+        shows("Your page is ready")
+        val mine = app.chat!!.state.value.items.filterIsInstance<com.agentdock.app.chat.UserItem>().last().text
+        rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Find in chat").performClick()
+        rule.onNode(hasSetTextAction() and hasText("Find in chat")).performTextInput("page is READY")
+        shows("1/1"); picture("32-find")
+        rule.onNodeWithContentDescription("Close search").performClick()
+        rule.onAllNodesWithText("Your page is ready", substring = true).onFirst().performTouchInput { longClick() }
+        shows("Select text"); picture("33-actions")
+        rule.onNodeWithText("Copy").performClick()
+        assertTrue(app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.contains("Your page is ready"))
+        gone("Select text")
+        rule.onAllNodesWithText(mine).onFirst().performTouchInput { longClick() }
+        shows("Edit and send again"); rule.onNodeWithText("Edit and send again").performClick()
+        rule.waitUntil(5_000) { app.chat!!.draft == mine }
+        rule.onNodeWithContentDescription("Add").performClick(); rule.onNodeWithText("Saved prompts").performClick()
+        shows("Save what you typed"); rule.onNodeWithText("Save what you typed").performClick()
+        rule.waitUntil(5_000) { app.settings.prompts.value == listOf(mine) }
+        picture("34-prompts")
+        assertEquals(listOf(mine), com.agentdock.app.data.Settings(app).prompts.value)
+    }
+
+    @Test fun listsFilesAndTakesWhatIsShared() {
+        shows("Just start typing")
+        val old = app.chat!!
+        File(app.linux.projects, "${old.project}/site/page.html").apply { parentFile!!.mkdirs(); writeText("<p>hi") }
+        File(app.linux.projects, "${old.project}/node_modules/x.js").apply { parentFile!!.mkdirs(); writeText("x") }
+        assertEquals(listOf("page.html"), com.agentdock.app.ui.filesOf(old, app.linux).map { it.name })
+        rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Files").performClick()
+        shows("page.html"); picture("35-files")
+        rule.runOnUiThread { app.shared = AgentApp.Shared("Look at this", emptyList()); app.show(null) }
+        rule.waitForIdle()
+        runCatching { rule.waitUntil(5_000) { app.chat!!.draft == "Look at this" } }
+        assertEquals("Look at this", "${app.chat!!.draft}${if (app.chat === old) "" else " other chat"}${if (app.shared == null) "" else " not taken"}")
+    }
+
+    @Test fun keepsScheduledTasks() {
+        menu("Scheduled tasks")
+        rule.onNodeWithContentDescription("New task").performClick()
+        shows("What should Claude do?")
+        rule.onNode(hasSetTextAction() and hasText("What should Claude do?")).performTextInput("Read me the news")
+        picture("36-task")
+        rule.onNodeWithText("Save").performClick()
+        shows("Every day, "); picture("37-tasks")
+        val task = app.schedules.tasks.value.single()
+        assertEquals("Read me the news", task.name)
+        assertEquals(1, org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.AlarmManager::class.java)).scheduledAlarms.size)
+        rule.runOnUiThread { app.runTask(task) }
+        val chat = app.chats.open.value.values.first { it !== app.chat && it.state.value.items.isNotEmpty() }
+        assertEquals("auto", chat.state.value.mode)
+        assertEquals("a task leaves the usual way of working alone", "default", app.settings.chatMode)
+        rule.waitUntil(10_000) { chat.state.value.asks.isNotEmpty() }
+        File(app.linux.chatFolder(chat.project).apply { mkdirs() }, "${chat.id}.jsonl").writeText("{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}")
+        rule.onNodeWithContentDescription("Back").performClick()
+        shows("Read me the news"); shows("Waiting for you")
+    }
+
+    @Test fun answersFromTheNotice() {
+        shows("Just start typing")
+        rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
+        rule.onNodeWithContentDescription("Send").performClick()
+        shows("Save hello.txt?")
+        val chat = app.chat!!
+        val notices = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        Notices.attention(app, chat, false)
+        fun notice() = notices.getNotification(chat.id, 2)
+        assertEquals("Save hello.txt?", notice().extras.getCharSequence("android.title").toString())
+        assertEquals("a locked phone shows no details", "Claude is waiting for you", notice().publicVersion.extras.getCharSequence("android.title").toString())
+        assertEquals("file contents can't be judged here, so no buttons", null, notice().actions)
+        app.settings.setLock(true); Notices.attention(app, chat, false)
+        assertEquals("Claude is waiting for you", notice().extras.getCharSequence("android.title").toString())
+        app.settings.setLock(false)
+        val ask = chat.state.value.asks.single()
+        fun answer(id: String) = AnswerReceiver().onReceive(app, android.content.Intent().setData(Uri.fromParts("agentdock", "answer/${chat.id}/true", id)))
+        answer("another-request")
+        assertEquals("only the request that was shown is answered", 1, chat.state.value.asks.size)
+        answer(ask.id)
+        assertTrue(chat.state.value.asks.isEmpty())
+        val v = ChatsWidget.views(app).apply(app, android.widget.FrameLayout(app))
+        assertEquals("Portfolio page", v.findViewById<android.widget.TextView>(R.id.name1).text.toString())
+    }
+
+    @Test fun savesAndRestoresABackup() {
+        val dir = File(app.linux.projects, "budget-app")
+        File(dir, "deep/${"long-name-".repeat(14)}.txt").apply { parentFile!!.mkdirs(); writeText("long") }
+        File(dir, "gradlew").apply { writeText("run"); setExecutable(true); setLastModified(1_700_000_000_000) }
+        File(dir, "empty.txt").writeText("")
+        java.nio.file.Files.createSymbolicLink(File(dir, "link").toPath(), java.nio.file.Paths.get("gradlew"))
+        File(app.linux.projects.parentFile, ".claude/.credentials.json").writeText("SECRET")
+        app.settings.setPinned(setOf("old"))
+        val saved = java.io.ByteArrayOutputStream().also { app.backup.write(it) }.toByteArray()
+        val names = ArrayList<String>()
+        com.agentdock.app.linux.Tar.read(java.util.zip.GZIPInputStream(saved.inputStream())) { e, _ -> names += e.name }
+        assertTrue(names.none { "credentials" in it }); assertTrue(names.any { it.endsWith("/old.jsonl") })
+
+        app.linux.delete(dir); app.linux.delete(app.linux.chatFolder("my-website")); app.settings.setPinned(emptySet())
+        File(app.linux.projects, "chat-00000002/keep.txt").writeText("newer")
+        assertTrue(app.backup.read(saved.inputStream()) >= 4)
+        assertEquals("long", File(dir, "deep/${"long-name-".repeat(14)}.txt").readText())
+        assertTrue(File(dir, "gradlew").canExecute()); assertEquals(1_700_000_000_000, File(dir, "gradlew").lastModified())
+        assertEquals("gradlew", java.nio.file.Files.readSymbolicLink(File(dir, "link").toPath()).toString())
+        assertTrue(File(app.linux.chatFolder("my-website"), "old.jsonl").isFile)
+        assertEquals("what is on the phone stays", "newer", File(app.linux.projects, "chat-00000002/keep.txt").readText())
+        assertEquals(setOf("old"), app.settings.pinned.value)
+        assertEquals("a second time adds nothing", 0, app.backup.read(saved.inputStream()))
+
+        // A made-up backup must not write outside its folders, neither by name nor through a link.
+        fun made(build: com.agentdock.app.linux.Tar.Writer.() -> Unit) = java.io.ByteArrayOutputStream().also { o ->
+            java.util.zip.GZIPOutputStream(o).use { gz -> com.agentdock.app.linux.Tar.Writer(gz).apply { val a = "{\"agentdock\":1}".toByteArray(); add("agentdock.json", '0', 420, 0, a.size.toLong(), body = a.inputStream()); build(); end() } }
+        }.toByteArray().inputStream()
+        val out = File(app.filesDir, "outside").apply { mkdirs() }
+        app.backup.read(made { add("projects/evil", '2', 511, 0, link = out.path); add("projects/evil/x", '0', 420, 0, 1, body = "x".byteInputStream()); add("etc/x", '0', 420, 0, 1, body = "x".byteInputStream()) })
+        assertTrue(out.list()!!.isEmpty())
+        assertTrue(runCatching { app.backup.read(made { add("projects/../../x", '0', 420, 0, 1, body = "x".byteInputStream()) }) }.isFailure)
+        assertTrue(runCatching { app.backup.read("not a backup".byteInputStream()) }.isFailure)
+    }
+
+    @Test fun waitsWithTheUpdateUntilClaudeIsDone() {
+        shows("Just start typing")
+        val r = com.agentdock.app.data.Release("9.9", "News", "https://example.invalid/a.apk", 1, null)
+        rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
+        rule.onNodeWithContentDescription("Send").performClick()
+        shows("Save hello.txt?")
+        assertTrue(app.busy())
+        rule.runOnUiThread { app.updates.whenDone.value = r; app.updateIfDone() }
+        assertEquals(r, app.updates.whenDone.value)
+        rule.onNodeWithText("Allow").performClick()
+        shows("Done")
+        rule.waitUntil(10_000) { app.updates.whenDone.value == null }
+    }
+
+    @Test fun offersToConnectGitHub() {
+        rule.runOnUiThread { app.inSettings = true }
+        shows("Save a backup")
+        rule.onNodeWithText("GitHub").performScrollTo().performClick()
+        shows("Open GitHub"); picture("38-github")
+        rule.onNode(hasSetTextAction() and hasText("Token")).performTextInput("not a token")
+        rule.onNodeWithText("Connect GitHub").assertExists()
+        assertEquals(null, app.github.login.value)
     }
 }

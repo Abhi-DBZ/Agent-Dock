@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.agentdock.app.AgentApp
 import com.agentdock.app.app
 import com.agentdock.app.chat.Chat
 import com.agentdock.app.chat.Chats
@@ -94,6 +95,11 @@ fun AppScreen() {
             if (terminal.ended.value) app.sessions.close(terminal)
             app.terminal = null
         })
+        app.page != null -> when (val p = app.page!!) {
+            AgentApp.Page.Tasks -> TasksScreen { app.page = null }
+            is AgentApp.Page.GitHub -> GitHubScreen(p.project) { app.page = null }
+            is AgentApp.Page.Web -> WebPage(p.dir, p.name) { app.page = null }
+        }
         app.inSettings -> SettingsScreen(onBack = { app.inSettings = false }, onOpen = { app.terminal = it })
         chat != null -> key(chat) {
             val switch = { next: Chat -> if (next !== chat) { app.chats.leave(chat); app.chat = next } }

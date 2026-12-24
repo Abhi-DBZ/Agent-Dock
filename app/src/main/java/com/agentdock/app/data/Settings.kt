@@ -3,6 +3,7 @@ package com.agentdock.app.data
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
 
 /** App preferences, exposed as StateFlows for Compose. */
 class Settings(context: Context) {
@@ -59,6 +60,18 @@ class Settings(context: Context) {
     var chatEffort: String
         get() = prefs.getString("chatEffort", null) ?: "default"
         set(v) = prefs.edit().putString("chatEffort", v).apply()
+
+    /** Chats kept at the top of the list, by id. */
+    private val _pinned = MutableStateFlow(prefs.getStringSet("pinned", null).orEmpty().toSet())
+    val pinned: StateFlow<Set<String>> = _pinned
+    fun setPinned(v: Set<String>) { _pinned.value = v; prefs.edit().putStringSet("pinned", v).apply() }
+
+    /** Requests kept to use again, newest first. */
+    private val _prompts = MutableStateFlow(prefs.getString("prompts", null)?.let { t ->
+        runCatching { JSONArray(t).let { a -> (0 until a.length()).map(a::getString) } }.getOrNull()
+    }.orEmpty())
+    val prompts: StateFlow<List<String>> = _prompts
+    fun setPrompts(v: List<String>) { _prompts.value = v; prefs.edit().putString("prompts", JSONArray(v).toString()).apply() }
 
     // Privacy
     private val _lock = bool("lock", false)

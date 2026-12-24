@@ -5,10 +5,17 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import com.agentdock.app.chat.Ask
+import com.agentdock.app.chat.Chat
+import com.agentdock.app.chat.Chats
+import com.agentdock.app.chat.Words
 
 /** Keeps Claude working while the app is in the background or the phone is locked. Runs only while something is open. */
 class KeepAliveService : Service() {
@@ -74,24 +81,66 @@ object Notices {
             .build()
     }
 
-    /** Claude finished or is waiting for an answer. Says only which project, never what was written. */
-    fun attention(ctx: Context, project: String, finished: Boolean) {
-        manager(ctx).createNotificationChannel(
-            NotificationChannel(ATTENTION, "Claude needs you", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "When Claude finishes or asks for permission while you are in another app"
-            }
-        )
-        manager(ctx).notify(
-            ATTENTION_ID,
-            Notification.Builder(ctx, ATTENTION)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(if (finished) "Claude is done" else "Claude is waiting for you")
-                .setContentText(project)
-                .setAutoCancel(true)
-                .setContentIntent(open(ctx))
-                .build(),
-        )
+    private fun channel(ctx: Context) = manager(ctx).createNotificationChannel(
+        NotificationChannel(ATTENTION, "Claude needs you", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "When Claude finishes or asks for permission while you are in another app"
+        }
+    )
+
+    private fun plain(ctx: Context, title: String, text: String) = Notification.Builder(ctx, ATTENTION)
+        .setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text).setAutoCancel(true)
+
+    /** A terminal wants attention. */
+    fun bell(ctx: Context, name: String) {
+        channel(ctx)
+        manager(ctx).notify(ATTENTION_ID, plain(ctx, "Claude is waiting for you", name).setContentIntent(open(ctx)).build())
     }
 
-    fun clearAttention(ctx: Context) = manager(ctx).cancel(ATTENTION_ID)
+    /**
+     * A chat finished or waits for an answer; each chat has its own notice. A request shows what it is about and can be
+     * answered here, but a locked phone shows only that something waits, and with the app lock on that is all it ever says.
+     */
+    fun attention(ctx: Context, chat: Chat, finished: Boolean) {
+        channel(ctx)
+        val locked = ctx.app.settings.lock.value
+        val where = if (Chats.isQuick(chat.project)) "Tap to open the chat" else chat.project
+        val title = if (finished) "Claude is done" else "Claude is waiting for you"
+        val ask = chat.state.value.asks.firstOrNull().takeIf { !finished && !locked }
+        val b = plain(ctx, title, where).setContentIntent(PendingIntent.getActivity(ctx, 0, chatIntent(ctx, chat.project, chat.id), FLAGS))
+        if (ask != null) {
+            val what = Words.detail(ask.tool, ask.input).take(600)
+            b.setContentTitle(Words.ask(ask)).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(plain(ctx, title, where).build())
+            if (what.isNotBlank()) b.setContentText(what).setStyle(Notification.BigTextStyle().bigText(what))
+            // Questions and plans need more than yes or no. A change to a file isn't shown here, so it is looked at in the app.
+            if (what.isNotBlank() && !ask.isQuestion && !ask.isPlan) {
+                b.addAction(action(ctx, chat, ask, "Allow", true)).addAction(action(ctx, chat, ask, "Don't allow", false))
+            }
+        }
+        manager(ctx).notify(chat.id, ATTENTION_ID, b.build())
+    }
+
+    private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+
+    private fun action(ctx: Context, chat: Chat, ask: Ask, text: String, yes: Boolean) = Notification.Action.Builder(null, text,
+        PendingIntent.getBroadcast(ctx, 0, Intent(ctx, AnswerReceiver::class.java)
+            .setData(Uri.fromParts("agentdock", "answer/${chat.id}/$yes", ask.id)), FLAGS)
+    ).apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }.build()
+
+    /** Opens one chat; without [project], a new one. */
+    fun chatIntent(ctx: Context, project: String?, id: String?): Intent = Intent(ctx, MainActivity::class.java)
+        .setAction(MainActivity.SHOW_CHAT).setData(Uri.parse("agentdock:chat/${project ?: "new"}/${id.orEmpty()}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    fun clear(ctx: Context, chatId: String) = manager(ctx).cancel(chatId, ATTENTION_ID)
+
+    fun clearAttention(ctx: Context) = manager(ctx).activeNotifications.filter { it.id == ATTENTION_ID }.forEach { manager(ctx).cancel(it.tag, it.id) }
+}
+
+/** The Allow and Don't allow buttons of a notice. An answer only counts for the very request that was shown. */
+class AnswerReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val (_, chatId, yes) = intent.data?.schemeSpecificPart?.split('/')?.takeIf { it.size == 3 } ?: return
+        val chat = ctx.app.chats.open.value.values.firstOrNull { it.id == chatId }
+        val ask = chat?.state?.value?.asks?.firstOrNull { it.id == intent.data?.fragment }
+        if (chat != null && ask != null) if (yes == "true") chat.allow(ask) else chat.deny(ask) else Notices.clear(ctx, chatId)
+    }
 }

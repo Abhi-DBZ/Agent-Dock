@@ -2,6 +2,7 @@ package com.agentdock.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +14,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -31,6 +34,8 @@ fun releaseOf(u: Update): Release? = when (u) {
 fun UpdateDialog(state: Update, onClose: () -> Unit) {
     val app = LocalContext.current.app
     val r = releaseOf(state) ?: return
+    val waiting by app.updates.whenDone.collectAsState()
+    val busy = app.busy()
     val loading = state as? Update.Downloading
     AlertDialog(
         onDismissRequest = { if (loading == null) onClose() },
@@ -46,14 +51,21 @@ fun UpdateDialog(state: Update, onClose: () -> Unit) {
                         MarkdownView(r.notes.ifBlank { "A new version is ready." })
                     }
                     Text(
-                        if (app.chats.working() > 0) "Claude is still working. Installing closes the app and stops it, so you may want to wait."
+                        if (waiting != null) "Starts by itself when Claude has finished."
+                        else if (busy) "Claude is still working. Updating now would stop it."
                         else "Your chats and projects stay.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         },
-        confirmButton = { if (loading == null) Button(onClick = { app.updates.install(r) }) { Text("Update") } },
-        dismissButton = { if (loading == null) TextButton(onClick = onClose) { Text("Later") } },
+        confirmButton = { if (loading == null) {
+            if (busy && waiting == null) Button(onClick = { app.updates.whenDone.value = r; onClose() }) { Text("Update when Claude is done") }
+            else Button(onClick = { app.updates.install(r) }) { Text(if (busy) "Update now" else "Update") }
+        } },
+        dismissButton = { if (loading == null) Row {
+            if (busy && waiting == null) TextButton(onClick = { app.updates.install(r) }) { Text("Now") }
+            TextButton(onClick = { app.updates.whenDone.value = null; onClose() }) { Text("Later") }
+        } },
     )
 }

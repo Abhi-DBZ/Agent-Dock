@@ -74,27 +74,36 @@ private fun styled(text: String): AnnotatedString {
 }
 
 @Composable
-fun MarkdownView(text: String, modifier: Modifier = Modifier) {
+fun MarkdownView(text: String, modifier: Modifier = Modifier, selectable: Boolean = true) {
+    if (selectable) SelectionContainer(modifier) { Blocks(text) } else Box(modifier) { Blocks(text) }
+}
+
+@Composable
+private fun Blocks(text: String) {
     val blocks = remember(text) { Markdown.parse(text) }
     val type = MaterialTheme.typography
     val cs = MaterialTheme.colorScheme
-    SelectionContainer(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (b in blocks) when (b) {
-                is Block.Heading -> Text(styled(b.text), style = if (b.level <= 1) type.titleLarge else if (b.level == 2) type.titleMedium else type.titleSmall,
-                    modifier = Modifier.padding(top = 4.dp))
-                is Block.Para -> Text(styled(b.text), style = type.bodyLarge)
-                is Block.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
-                    Text(b.marker, style = type.bodyLarge, color = cs.onSurfaceVariant, modifier = Modifier.widthIn(min = 20.dp).padding(end = 6.dp))
-                    Text(styled(b.text), style = type.bodyLarge)
-                }
-                is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(3.dp).fillMaxHeight().background(cs.outlineVariant, RoundedCornerShape(2.dp)))
-                    Text(styled(b.text), style = type.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
-                }
-                is Block.Code -> CodeBox(b.text, b.lang)
-                is Block.Table -> TableView(b)
-                Block.Rule -> HorizontalDivider()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (b in blocks) when (b) {
+            is Block.Heading -> Text(styled(b.text), style = if (b.level <= 1) type.titleLarge else if (b.level == 2) type.titleMedium else type.titleSmall,
+                modifier = Modifier.padding(top = 4.dp))
+            is Block.Para -> Text(styled(b.text), style = type.bodyLarge)
+            is Block.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
+                Text(b.marker, style = type.bodyLarge, color = cs.onSurfaceVariant, modifier = Modifier.widthIn(min = 20.dp).padding(end = 6.dp))
+                Text(styled(b.text), style = type.bodyLarge)
+            }
+            is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
+                Box(Modifier.width(3.dp).fillMaxHeight().background(cs.outlineVariant, RoundedCornerShape(2.dp)))
+                Text(styled(b.text), style = type.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
+            }
+            is Block.Code -> CodeBox(b.text, b.lang)
+            is Block.Table -> TableView(b)
+            Block.Rule -> HorizontalDivider()
+            is Block.Image -> {
+                // Pictures on the web stay links: loading them would tell a stranger that the chat was read.
+                val file = if (b.src.startsWith("http")) null else LocalFile.current(b.src)
+                if (file != null) Picture(file, b.alt)
+                else Text(styled(if (b.src.startsWith("http")) "[${b.alt.ifEmpty { "Picture" }}](${b.src})" else "${b.alt.ifEmpty { "Picture" }} (`${b.src}`)"), style = type.bodyLarge)
             }
         }
     }

@@ -60,6 +60,8 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
     /** Shared with Linux as /run/agentdock: open-link.sh drops links here. */
     private val bridge = File(files, "bridge")
     private val home = File(root, "root")
+    /** One folder of saved chats for each project. */
+    val savedChats = File(home, ".claude/projects")
     val projects = File(home, "projects")
 
     private val _setup = MutableStateFlow(current())
@@ -238,6 +240,22 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
             l.env.forEach { environment()[it.substringBefore('=')] = it.substringAfter('=') }
         }.start()
     }
+
+    /** The phone's own path of a file Claude names; a short name is looked up in [project]. Null when there is no such file. */
+    fun file(path: String, project: String): File? {
+        val full = path.removePrefix("file://").let { if (it.startsWith("/")) it else "/root/projects/$project/$it" }
+        val p = java.nio.file.Paths.get(full).normalize().toString()
+        val f = if (p.startsWith("/sdcard/")) { if (!phoneFiles()) return null; File(Environment.getExternalStorageDirectory(), p.removePrefix("/sdcard/")) } else File(root, p)
+        return f.takeIf { it.isFile }
+    }
+
+    /** Keeps a picture from a chat (base64) as a file, so it doesn't stay in memory. The same picture is kept once. */
+    fun keepPicture(base64: String): String? = runCatching {
+        val name = MessageDigest.getInstance("SHA-1").digest(base64.toByteArray()).joinToString("") { "%02x".format(it) }
+        val f = File(File(ctx.cacheDir, "pictures").apply { mkdirs() }, name)
+        if (!f.isFile) f.writeBytes(java.util.Base64.getMimeDecoder().decode(base64))
+        f.path
+    }.getOrNull()
 
     /** Where Claude Code saves a project's chats: the folder's path with everything but letters and digits as "-". */
     fun chatFolder(project: String) = File(home, ".claude/projects/" + "/root/projects/$project".replace(Regex("[^A-Za-z0-9]"), "-"))

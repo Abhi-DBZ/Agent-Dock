@@ -1,7 +1,6 @@
 package com.agentdock.app.chat
 
 import android.graphics.Bitmap
-import android.util.Base64
 import com.agentdock.app.data.Settings
 import com.agentdock.app.linux.Linux
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +26,7 @@ class Photo(val jpeg: ByteArray, val preview: Bitmap)
  * starts it again and carries on with the same conversation.
  */
 class Chat(val project: String, val id: String, private val owner: Chats) {
-    private val log = ChatLog()
+    private val log = ChatLog(keep = owner.linux::keepPicture)
     private val _state = MutableStateFlow(ChatState(loading = true))
     val state: StateFlow<ChatState> = _state
     private var run: Run? = null
@@ -35,6 +34,8 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     /** Typed but not sent yet; kept while another screen is open. */
     var draft = ""
     var draftPhotos: List<Photo> = emptyList()
+    /** Files copied into the project to send along, as paths inside it. */
+    var draftFiles: List<String> = emptyList()
 
     private class Run(val process: Process) { val out = Channel<String>(Channel.UNLIMITED) }
 
@@ -56,7 +57,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
             if (first) {
                 change { update { it.copy(mode = owner.settings.chatMode, model = owner.settings.chatModel, effort = owner.settings.chatEffort, loading = true) } }
                 // Read on the side, so a long chat never holds up the screen.
-                val saved = ChatLog("s")
+                val saved = ChatLog("s", owner.linux::keepPicture)
                 if (file.isFile) runCatching { file.useLines { saved.load(it) } }
                 change { adopt(saved); update { it.copy(loading = false) } }
             }
@@ -71,6 +72,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         val args = arrayListOf(
             "/root/.local/bin/claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", s.mode,
+            "--replay-user-messages", "--append-system-prompt", Chats.ABOUT_THIS_CHAT,
         )
         if (s.model != "default") args += listOf("--model", s.model)
         args += if (file.isFile) listOf("--resume", id) else listOf("--session-id", id)
@@ -137,17 +139,33 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
 
     /** [photos] are JPEG files as bytes. */
     fun send(text: String, photos: List<ByteArray>) {
-        change { user(text.trim(), photos.size) }
+        val uuid = UUID.randomUUID().toString()
+        val coded = photos.map { java.util.Base64.getEncoder().encodeToString(it) }
+        change { user(text.trim(), photos.size, coded.mapNotNull(owner.linux::keepPicture), uuid) }
         owner.scope.launch(Dispatchers.Default) {
             val content = JSONArray()
-            photos.forEach {
+            coded.forEach {
                 content.put(JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64")
-                    .put("media_type", "image/jpeg").put("data", Base64.encodeToString(it, Base64.NO_WRAP))))
+                    .put("media_type", "image/jpeg").put("data", it)))
             }
             if (text.isNotBlank()) content.put(JSONObject().put("type", "text").put("text", text.trim()))
-            post(JSONObject().put("type", "user").put("message", JSONObject().put("role", "user").put("content", content))
+            post(JSONObject().put("type", "user").put("uuid", uuid).put("message", JSONObject().put("role", "user").put("content", content))
                 .put("parent_tool_use_id", JSONObject.NULL))
         }
+    }
+
+    /** Takes back a message Claude hasn't read yet. When it is too late, the message simply stays. */
+    fun cancel(message: UserItem) {
+        val request = control("cancel_async_message").apply { getJSONObject("request").put("message_uuid", message.uuid) }
+        change { askCancel(request.getString("request_id"), message.uuid) }
+        post(request)
+    }
+
+    /** Starts a new chat by itself, without a screen, working in [mode]. */
+    internal fun begin(text: String, mode: String) {
+        synchronized(this) { loaded = true }
+        change { update { it.copy(mode = mode, model = owner.settings.chatModel, effort = owner.settings.chatEffort, loading = false) } }
+        send(text, emptyList())
     }
 
     private fun reply(ask: Ask, answer: JSONObject) {
@@ -220,8 +238,8 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
 }
 
 /** What a chat in a list is up to. [DONE] stays until the chat is opened. */
-enum class Doing {
-    WORKING, WAITING, DONE;
+enum class Doing(val colour: Long) {
+    WORKING(0xFF34B25F), WAITING(0xFF4A90F2), DONE(0xFFF28C28);
     companion object {
         fun of(state: ChatState?, done: Boolean): Doing? = when {
             state?.asks?.isNotEmpty() == true -> WAITING
@@ -238,7 +256,7 @@ class PastChat(val project: String, val id: String, val title: String, val time:
 class Chats(
     val linux: Linux, val settings: Settings, val scope: CoroutineScope,
     private val onWaiting: (Chat, finished: Boolean) -> Unit, private val onBusy: () -> Unit,
-    private val onScreen: () -> Chat?,
+    private val onScreen: () -> Chat?, private val onAnswered: (Chat) -> Unit = {},
 ) {
     private val _open = MutableStateFlow<Map<String, Chat>>(emptyMap())
     /** The open conversation of each project. */
@@ -266,6 +284,23 @@ class Chats(
         File(linux.projects, chat.project).mkdirs()
         if (!tidied) { tidied = true; scope.launch(Dispatchers.IO) { runCatching { tidy() } } }
         return chat
+    }
+
+    /** Runs a scheduled request in a chat of its own. */
+    fun scheduled(name: String, prompt: String, mode: String): Chat {
+        val id = UUID.randomUUID().toString()
+        val chat = put(Chat(QUICK + id.take(8), id, this))
+        File(linux.projects, chat.project).mkdirs()
+        runCatching { rename(chat.project, id, name) }
+        chat.begin(prompt, mode)
+        return chat
+    }
+
+    /** An open or saved chat, or null when there is none by that name. */
+    fun find(project: String, id: String): Chat? {
+        _open.value[project]?.takeIf { it.id == id }?.let { return it }
+        if (project !in linux.projects.list().orEmpty() || !Regex("[0-9A-Za-z-]+").matches(id)) return null
+        return if (File(linux.chatFolder(project), "$id.jsonl").isFile) past(project, id) else null
     }
 
     private var tidied = false
@@ -306,7 +341,10 @@ class Chats(
         val finished = before.busy && !now.busy
         if (now.busy && !before.busy) seen(chat.id)
         if (finished && onScreen() !== chat) { _done.update { it + chat.id }; leave(chat) }
-        if (now.asks.size > before.asks.size) onWaiting(chat, false)
+        val ask = now.asks.firstOrNull()?.id
+        val old = before.asks.firstOrNull()?.id
+        if (old != null && ask != old) onAnswered(chat)
+        if (ask != null && ask != old) onWaiting(chat, false)
         else if (finished && now.items.lastOrNull() !is UserItem) onWaiting(chat, true)
     }
 
@@ -315,14 +353,20 @@ class Chats(
         list(chatFiles(project).map { project to it })
 
     /** Saved conversations of the whole app, newest first. Reads files: not for the main thread. */
-    fun recent(): List<PastChat> = list(linux.projects.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
-        .flatMap { p -> chatFiles(p.name).map { p.name to it } }.distinctBy { it.second.path })
+    fun recent(limit: Int = Int.MAX_VALUE): List<PastChat> = list(linux.projects.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
+        .flatMap { p -> chatFiles(p.name).map { p.name to it } }.distinctBy { it.second.path }, limit)
 
     private fun chatFiles(project: String) = linux.chatFolder(project).listFiles().orEmpty().filter { it.name.endsWith(".jsonl") }
 
-    private fun list(files: List<Pair<String, File>>) = files.map { Triple(it.first, it.second, it.second.lastModified()) }
-        .sortedByDescending { it.third }.take(40)
-        .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), renamed(f) ?: it, time) } }
+    private fun list(files: List<Pair<String, File>>, limit: Int = Int.MAX_VALUE) = files.map { Triple(it.first, it.second, it.second.lastModified()) }
+        .sortedByDescending { it.third }.asSequence()
+        .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), renamed(f) ?: it, time) } }.take(limit).toList()
+
+    /** Chats among [from] with [query] in their name or in what was written. Reads files: not for the main thread. */
+    fun search(from: List<PastChat>, query: String): List<PastChat> = from.filter { p ->
+        p.title.contains(query, ignoreCase = true) || !isQuick(p.project) && p.project.contains(query, ignoreCase = true) ||
+            query.length > 2 && runCatching { mentions(File(linux.chatFolder(p.project), "${p.id}.jsonl"), query) }.getOrDefault(false)
+    }
 
     private class Known(val time: Long, val size: Long, val title: String?)
     private val titles = ConcurrentHashMap<String, Known>()
@@ -338,8 +382,10 @@ class Chats(
     fun title(chat: Chat): String? = renamed(chat.file) ?: chat.file.takeIf { it.isFile }?.let(::titleOf)
 
     /** Gives a chat a name of the person's own. An empty one brings the automatic title back. Writes a file: not for the main thread. */
-    fun rename(chat: Chat, name: String) {
-        val f = nameFile(chat.file)
+    fun rename(chat: Chat, name: String) = rename(chat.project, chat.id, name)
+
+    fun rename(project: String, id: String, name: String) {
+        val f = nameFile(File(linux.chatFolder(project), "$id.jsonl"))
         val clean = name.replace(Regex("\\s+"), " ").trim().take(80)
         if (clean.isEmpty()) f.delete() else { f.parentFile?.mkdirs(); f.writeText(clean) }
     }
@@ -351,6 +397,7 @@ class Chats(
 
     fun delete(project: String, id: String) {
         close(project, id)
+        if (id in settings.pinned.value) settings.setPinned(settings.pinned.value - id)
         if (isQuick(project)) { linux.deleteProject(project); return }
         val dir = linux.chatFolder(project)
         File(dir, "$id.jsonl").delete()
@@ -360,6 +407,24 @@ class Chats(
 
     companion object {
         private const val QUICK = "chat-"
+        internal const val ABOUT_THIS_CHAT = "The user reads this in AgentDock, a chat app on an Android phone. It can show pictures: " +
+            "put ![short description](/absolute/path/to/picture.png) on a line of its own. PNG, JPEG, WebP and GIF files work, SVG does not. " +
+            "The user can open and share the files you make from the app's menu."
+
+        /** Whether [query] is in something the person or Claude wrote, not only in a file or a command. */
+        fun mentions(f: File, query: String): Boolean = f.useLines { lines ->
+            lines.any { l ->
+                if (!l.contains(query, ignoreCase = true)) return@any false
+                val m = runCatching { JSONObject(l) }.getOrNull() ?: return@any false
+                when {
+                    m.optBoolean("isMeta") || m.optBoolean("isSidechain") -> false
+                    m.str("type") == "user" -> ChatLog.typed(m)?.first?.contains(query, ignoreCase = true) == true
+                    m.str("type") == "assistant" -> m.optJSONObject("message")?.optJSONArray("content")?.objects().orEmpty()
+                        .any { it.str("type") == "text" && it.str("text").contains(query, ignoreCase = true) }
+                    else -> false
+                }
+            }
+        }
         private val QUICK_NAME = Regex("chat-[0-9a-f]{8}")
 
         /** Whether a project folder belongs to a chat that was started without a project. */
