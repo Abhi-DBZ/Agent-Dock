@@ -416,6 +416,7 @@ class ScreensTest {
             File(app.linux.projects, "chat-$id").mkdirs()
             File(app.linux.chatFolder("chat-$id").apply { mkdirs() }, "$id-0000-4000-8000-000000000000.jsonl").writeText(
                 "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"About the ${if (id[0] == '1') "balloons" else "invoice"}\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"$title\"}")
+            File(app.linux.chatFolder("chat-$id"), "$id-0000-4000-8000-000000000000.jsonl").setLastModified(1_700_000_000_000 + id[0].digitToInt() * 60_000)
         }
         shows("Just start typing")
         rule.onNodeWithContentDescription("Menu").performClick()
@@ -428,8 +429,12 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Clear search").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Tax letter").fetchSemanticsNodes().size == 2 }; picture("31-pinned")
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().size == 1 }
-        val tops = listOf("Birthday card", "Tax letter").map { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().maxOf { it.boundsInRoot.top } }
-        assertTrue(tops[0] < tops[1])
+        // Only the menu's rows have these, not the list behind it. The older chat was pinned, and its row is now the first.
+        val pin = rule.onNodeWithContentDescription("Pinned").fetchSemanticsNode().boundsInRoot
+        val rows = rule.onAllNodesWithContentDescription("Chat actions").fetchSemanticsNodes().map { it.boundsInRoot }.sortedBy { it.top }
+        assertEquals(3, rows.size)
+        assertTrue(pin.center.y in rows[0].top..rows[0].bottom)
+        assertEquals(setOf("11111111-0000-4000-8000-000000000000"), app.settings.pinned.value)
     }
 
     @Test fun findsInAChatAndActsOnAMessage() {
