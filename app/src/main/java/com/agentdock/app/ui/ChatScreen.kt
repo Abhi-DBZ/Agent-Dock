@@ -1,5 +1,6 @@
 package com.agentdock.app.ui
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -11,15 +12,25 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +49,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,6 +62,8 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
@@ -59,6 +75,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
@@ -98,10 +115,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,12 +131,14 @@ import androidx.compose.ui.unit.dp
 import com.agentdock.app.app
 import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Chat
+import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Choice
 import com.agentdock.app.chat.DiffLine
 import com.agentdock.app.chat.Item
 import com.agentdock.app.chat.NoticeItem
 import com.agentdock.app.chat.PastChat
+import com.agentdock.app.chat.Photo
 import com.agentdock.app.chat.TextItem
 import com.agentdock.app.chat.ThoughtItem
 import com.agentdock.app.chat.ToolItem
@@ -126,18 +150,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
+/** [onMenu] is set for a chat without a project, which has the app's menu where others have the back arrow. */
 @Composable
-fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Unit, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Unit, onBack: () -> Unit, onMenu: (() -> Unit)? = null, onNewProject: () -> Unit = {}) {
     val app = LocalContext.current.app
     val scope = rememberCoroutineScope()
     val state by chat.state.collectAsState()
+    val quick = onMenu != null
+    // On an empty new chat, Back leaves the app.
+    BackHandler(enabled = !quick || state.items.isNotEmpty(), onBack = onBack)
+    val typing = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var title by remember { mutableStateOf<String?>(null) }
+    if (quick) LaunchedEffect(chat, state.busy) { title = withContext(Dispatchers.IO) { app.chats.title(chat) } }
     var sheet by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf<List<PastChat>>(emptyList()) }
     var reload by remember { mutableStateOf(0) }
     val list = rememberLazyListState()
     LaunchedEffect(chat) { chat.open() }
-    LaunchedEffect(chat, reload, sheet) { saved = withContext(Dispatchers.IO) { app.chats.saved(chat.project) }.filter { it.id != chat.id || sheet.isNotEmpty() } }
+    LaunchedEffect(chat, reload, sheet) { saved = withContext(Dispatchers.IO) { if (quick) app.chats.recent() else app.chats.saved(chat.project) }.filter { it.id != chat.id || sheet.isNotEmpty() } }
 
     // The list is drawn from the bottom up, so index 0 is the newest message.
     val newest = state.items.size
@@ -145,10 +176,11 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     val scrolledUp by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        ChatTop(chat, state, onBack, onNew = { onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
+        val name = if (!quick) chat.project else title ?: state.items.firstNotNullOfOrNull { it as? UserItem }?.let { it.text.lineSequence().first().ifEmpty { "Photo" } } ?: "New chat"
+        ChatTop(name, state, onBack, onMenu, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) })
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.take(5), onAsk = { chat.send(it, emptyList()) }, onOpen = { onSwitch(app.chats.past(chat.project, it.id)) })
+            if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.take(5), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onAsk = { chat.send(it, emptyList()) }, onOpen = { onSwitch(app.chats.past(it.project, it.id)) })
             else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state) }
                 items(state.items.asReversed(), key = { it.key }) { Message(it, onSignIn = { onTerminal(app.sessions.login()) }) }
@@ -159,8 +191,8 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             }
         }
         state.asks.firstOrNull()?.let { AskCard(it, chat) }
-        Composer(state, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onStop = chat::stop) { text, photos ->
-            chat.send(text, photos)
+        Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onStop = chat::stop) { text, photos ->
+            chat.send(text, photos.map { it.jpeg })
             scope.launch { list.scrollToItem(0) }
         }
     }
@@ -168,8 +200,10 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     when (sheet) {
         "mode" -> PickSheet("How should Claude work?", listOf(
             Choice("default", "Ask first", "Claude asks before it changes files or runs commands"),
-            Choice("acceptEdits", "Edits allowed", "Files are changed without asking. Commands still ask"),
-            Choice("plan", "Plan first", "Claude looks around and shows you a plan before changing anything"),
+            Choice("acceptEdits", "Accept edits", "Files are changed without asking. Most commands still ask"),
+            Choice("plan", "Plan", "Claude looks around and shows you a plan before changing anything"),
+            Choice("auto", "Auto", "Claude works on its own, and a safety check reviews what it does"),
+            Choice("dontAsk", "Don't ask", "Claude never asks. Anything that needs permission is skipped"),
         ), state.mode, { sheet = "" }) { chat.setMode(it) }
         "model" -> PickSheet("Model", state.models.ifEmpty { listOf(Choice("default", "Default", "The list shows up once Claude has started")) },
             state.model, { sheet = "" }) { chat.setModel(it) }
@@ -183,18 +217,19 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
 }
 
 @Composable
-private fun ChatTop(chat: Chat, state: ChatState, onBack: () -> Unit, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit) {
+private fun ChatTop(name: String, state: ChatState, onBack: () -> Unit, onMenu: (() -> Unit)?, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Menu") }
+        else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Column(Modifier.weight(1f)) {
-            Text(chat.project, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (state.asks.isNotEmpty()) "Waiting for you" else if (state.busy) "Working" else "Ready",
                 style = MaterialTheme.typography.labelSmall, color = if (state.busy) cs.primary else cs.onSurfaceVariant)
         }
         IconButton(onClick = onNew) { Icon(Icons.Outlined.EditNote, "New chat") }
-        IconButton(onClick = onPast) { Icon(Icons.Outlined.History, "Past chats") }
+        if (onMenu == null) IconButton(onClick = onPast) { Icon(Icons.Outlined.History, "Past chats") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
@@ -206,21 +241,40 @@ private fun ChatTop(chat: Chat, state: ChatState, onBack: () -> Unit, onNew: () 
 }
 
 @Composable
-private fun Welcome(chat: Chat, saved: List<PastChat>, onAsk: (String) -> Unit, onOpen: (PastChat) -> Unit) {
+private fun Welcome(chat: Chat, saved: List<PastChat>, onType: () -> Unit, onNewProject: () -> Unit, onAsk: (String) -> Unit, onOpen: (PastChat) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp)) {
         Text("What should we work on?", style = MaterialTheme.typography.headlineSmall)
-        Text("Claude can read, write and run files in ${chat.project}.", style = MaterialTheme.typography.bodyMedium,
+        val quick = Chats.isQuick(chat.project)
+        if (quick) Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+            Start(Icons.Outlined.EditNote, "New chat", "Just start typing", Modifier.weight(1f), onType)
+            Start(Icons.Outlined.CreateNewFolder, "New project", "Keeps files and chats together", Modifier.weight(1f), onNewProject)
+        }
+        else Text("Claude can read, write and run files in ${chat.project}.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Explain this project to me", "Help me plan something new", "Find a problem and fix it").forEach {
+            (if (quick) listOf("Make me a simple web page", "Help me plan something new", "What can you do here?")
+            else listOf("Explain this project to me", "Help me plan something new", "Find a problem and fix it")).forEach {
                 Pill(it) { onAsk(it) }
             }
         }
         if (saved.isNotEmpty()) {
             Text("Recent chats", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 28.dp, bottom = 6.dp))
-            saved.forEach { PastRow(it, current = false, onClick = { onOpen(it) }) }
+            saved.forEach { PastRow(it, current = false, showProject = quick, onClick = { onOpen(it) }) }
         }
+    }
+}
+
+/** One of the two ways to begin. */
+@Composable
+private fun Start(icon: ImageVector, title: String, hint: String, modifier: Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(cs.surfaceContainerHigh).clickable(onClick = onClick).padding(16.dp)) {
+        Box(Modifier.size(40.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = cs.onSecondaryContainer)
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -421,30 +475,60 @@ private fun Questions(ask: Ask, chat: Chat) {
 
 // ---- Writing ----------------------------------------------------------------------------------------------
 
-/** Loads a picked photo, made small enough for Claude (1568 pixels on the long side). */
-private suspend fun loadPhoto(ctx: Context, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+private const val MAX_PHOTOS = 5
+
+/** Loads a picked or pasted photo, made small enough for Claude (1568 pixels on the long side). */
+private suspend fun loadPhoto(ctx: Context, uri: Uri): Photo? = withContext(Dispatchers.IO) {
     runCatching {
         val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val long = maxOf(info.size.width, info.size.height)
             if (long > 1568) d.setTargetSize((info.size.width * 1568L / long).toInt().coerceAtLeast(1), (info.size.height * 1568L / long).toInt().coerceAtLeast(1))
         }
-        ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        val small = 240f / maxOf(bmp.width, bmp.height)
+        Photo(ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray(),
+            if (small >= 1f) bmp else Bitmap.createScaledBitmap(bmp, (bmp.width * small).toInt().coerceAtLeast(1), (bmp.height * small).toInt().coerceAtLeast(1), true))
     }.getOrNull()
 }
 
+/** The image on the clipboard, if there is one. Only looks at its kind, so Android shows no "pasted" message yet. */
+private fun clipboardHasImage(ctx: Context) = ctx.getSystemService(ClipboardManager::class.java).primaryClipDescription?.hasMimeType("image/*") == true
+
+private fun clipboardImages(ctx: Context): List<Uri> = ctx.getSystemService(ClipboardManager::class.java).primaryClip
+    ?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } }.orEmpty()
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Composer(state: ChatState, onMode: () -> Unit, onModel: () -> Unit, onStop: () -> Unit, onSend: (String, List<ByteArray>) -> Unit) {
+private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMode: () -> Unit, onModel: () -> Unit, onStop: () -> Unit, onSend: (String, List<Photo>) -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
-    var photos by remember { mutableStateOf<List<ByteArray>>(emptyList()) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
+    val field = remember { TextFieldState(chat.draft) }
+    val text = field.text.toString()
+    LaunchedEffect(text) { chat.draft = text }
+    var photos by remember { mutableStateOf(chat.draftPhotos) }
+    LaunchedEffect(photos) { chat.draftPhotos = photos }
+    var adding by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    fun add(uris: List<Uri>) {
         scope.launch {
             val got = uris.map { loadPhoto(ctx, it) }
-            photos = (photos + got.filterNotNull()).take(5)
-            if (null in got) Toast.makeText(ctx, "A photo could not be opened", Toast.LENGTH_LONG).show()
+            val all = photos + got.filterNotNull()
+            photos = all.take(MAX_PHOTOS)
+            if (null in got) Toast.makeText(ctx, "A picture could not be opened", Toast.LENGTH_LONG).show()
+            else if (all.size > MAX_PHOTOS) Toast.makeText(ctx, "Up to $MAX_PHOTOS pictures in one message", Toast.LENGTH_LONG).show()
+        }
+    }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { add(it) }
+    // Pictures pasted into the text box, from its Paste button or from the keyboard. Text goes on as usual.
+    val pasted = remember {
+        ReceiveContentListener { content ->
+            if (!content.hasMediaType(MediaType.Image)) content else {
+                val uris = arrayListOf<Uri>()
+                val rest = content.consume { item -> item.uri?.let(uris::add) == true }
+                if (uris.isNotEmpty()) add(uris)
+                rest
+            }
         }
     }
     val ready = text.isNotBlank() || photos.isNotEmpty()
@@ -454,7 +538,7 @@ private fun Composer(state: ChatState, onMode: () -> Unit, onModel: () -> Unit, 
             if (hits.isNotEmpty()) Surface(shape = RoundedCornerShape(18.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                 Column {
                     hits.forEach { c ->
-                        Column(Modifier.fillMaxWidth().clickable { text = c.name + " " }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable { field.setTextAndPlaceCursorAtEnd(c.name + " ") }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Text(c.name, style = MaterialTheme.typography.bodyMedium)
                             if (c.hint.isNotBlank()) Text(c.hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -464,20 +548,32 @@ private fun Composer(state: ChatState, onMode: () -> Unit, onModel: () -> Unit, 
         }
         Surface(shape = RoundedCornerShape(26.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
-                if (photos.isNotEmpty()) Row(Modifier.padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Pill(if (photos.size == 1) "1 photo" else "${photos.size} photos", Icons.Outlined.Close) { photos = emptyList() }
+                if (photos.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    photos.forEach { p ->
+                        Box {
+                            Image(p.preview.asImageBitmap(), "Picture to send", Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+                            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).background(cs.surface, CircleShape).clip(CircleShape).clickable { photos = photos - p },
+                                contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, "Remove picture", Modifier.size(16.dp)) }
+                        }
+                    }
                 }
                 BasicTextField(
-                    text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 24.dp, max = 160.dp),
+                    field, Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 24.dp, max = 160.dp).focusRequester(typing).contentReceiver(pasted),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    decorationBox = { field ->
-                        Box { if (text.isEmpty()) Text("Message Claude", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant); field() }
+                    decorator = { inner ->
+                        Box { if (text.isEmpty()) Text("Message Claude", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant); inner() }
                     },
                 )
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                        Icon(Icons.Outlined.AddPhotoAlternate, "Add photos", tint = cs.onSurfaceVariant)
+                    Box {
+                        IconButton(onClick = { copied = clipboardHasImage(ctx); adding = true }) { Icon(Icons.Outlined.AddPhotoAlternate, "Add pictures", tint = cs.onSurfaceVariant) }
+                        DropdownMenu(adding, { adding = false }) {
+                            DropdownMenuItem({ Text("Choose photos") }, { adding = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                leadingIcon = { Icon(Icons.Outlined.Image, null) })
+                            DropdownMenuItem({ Text(if (copied) "Paste image" else "No copied image to paste") }, { adding = false; add(clipboardImages(ctx)) }, enabled = copied,
+                                leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) })
+                        }
                     }
                     Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                         Pill(Words.mode(state.mode), Icons.Outlined.Shield, onMode)
@@ -485,7 +581,7 @@ private fun Composer(state: ChatState, onMode: () -> Unit, onModel: () -> Unit, 
                         Box(Modifier.widthIn(max = 130.dp)) { Pill(model.substringBefore(" ("), null, onModel) }
                     }
                     if (state.busy && !ready) FilledIconButton(onClick = onStop) { Icon(Icons.Outlined.Stop, "Stop") }
-                    else FilledIconButton(onClick = { val t = text; val p = photos; text = ""; photos = emptyList(); onSend(t, p) }, enabled = ready) {
+                    else FilledIconButton(onClick = { val p = photos; field.clearText(); photos = emptyList(); onSend(text, p) }, enabled = ready) {
                         Icon(Icons.Outlined.ArrowUpward, "Send")
                     }
                 }
@@ -524,7 +620,7 @@ private fun PastSheet(chats: List<PastChat>, current: String, onDismiss: () -> U
         if (chats.isEmpty()) Text("Chats in this project show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
         LazyColumn(Modifier.padding(horizontal = 16.dp)) {
             items(chats, key = { it.id }) { p ->
-                PastRow(p, current = p.id == current, onClick = { if (p.id == current) onDismiss() else onOpen(p) }, onDelete = { deleting = p })
+                PastRow(p, current = p.id == current, showProject = false, onClick = { if (p.id == current) onDismiss() else onOpen(p) }, onDelete = { deleting = p })
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -541,13 +637,14 @@ private fun PastSheet(chats: List<PastChat>, current: String, onDismiss: () -> U
 }
 
 @Composable
-private fun PastRow(p: PastChat, current: Boolean, onClick: () -> Unit, onDelete: (() -> Unit)? = null) {
+internal fun PastRow(p: PastChat, current: Boolean, status: String? = null, showProject: Boolean = true, onClick: () -> Unit, onDelete: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (current) "Open now" else DateUtils.getRelativeTimeSpanString(p.time).toString(), style = MaterialTheme.typography.bodySmall,
-                color = if (current) cs.primary else cs.onSurfaceVariant)
+            val time = DateUtils.getRelativeTimeSpanString(p.time).toString()
+            Text(status ?: if (current) "Open now" else if (showProject && !Chats.isQuick(p.project)) "${p.project}, $time" else time, style = MaterialTheme.typography.bodySmall,
+                color = if (current || status != null) cs.primary else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete chat", tint = cs.onSurfaceVariant) }
     }

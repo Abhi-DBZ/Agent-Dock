@@ -162,7 +162,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             selected = mode, onDismiss = { dialog = "" }) { s.setThemeMode(it); dialog = "" }
         "colour" -> AlertDialog(
             onDismissRequest = { dialog = "" }, title = { Text("Colour") },
-            text = { ColourPicker(wallpaper, seed, onWallpaper = { s.setDynamicColor(true) }, onColour = { s.setSeedColor(it) }) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(if (wallpaper) "Wallpaper colours" else colourName(seed), Modifier.padding(bottom = 14.dp))
+                    ColourPicker(wallpaper, seed, onWallpaper = { s.setDynamicColor(true) }, onColour = { s.setSeedColor(it) })
+                }
+            },
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Done") } },
         )
         "privacy" -> Info("Chats stay on this phone",
@@ -187,7 +192,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             onDismissRequest = { dialog = "" }, title = { Text("Remove everything?") },
             text = { Text("Your chats and projects exist only on this phone and can't be brought back.") },
             confirmButton = {
-                TextButton(onClick = { dialog = ""; app.chats.closeAll(); app.sessions.closeAll(); app.linux.removeAll(); onBack() }) {
+                TextButton(onClick = { dialog = ""; app.chats.closeAll(); app.chat = null; app.inProjects = false; app.sessions.closeAll(); app.linux.removeAll(); onBack() }) {
                     Text("Remove", color = MaterialTheme.colorScheme.error)
                 }
             },

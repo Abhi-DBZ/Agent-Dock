@@ -1,5 +1,6 @@
 package com.agentdock.app.chat
 
+import android.graphics.Bitmap
 import android.util.Base64
 import com.agentdock.app.data.Settings
 import com.agentdock.app.linux.Linux
@@ -9,11 +10,16 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** A photo to send: a JPEG file, and a small picture of it to show. */
+class Photo(val jpeg: ByteArray, val preview: Bitmap)
 
 /**
  * One conversation. Claude Code runs without a screen and talks in JSON lines; this class passes them to [ChatLog]
@@ -26,10 +32,13 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     val state: StateFlow<ChatState> = _state
     private var run: Run? = null
     private var loaded = false
+    /** Typed but not sent yet; kept while another screen is open. */
+    var draft = ""
+    var draftPhotos: List<Photo> = emptyList()
 
     private class Run(val process: Process) { val out = Channel<String>(Channel.UNLIMITED) }
 
-    private val file get() = File(owner.linux.chatFolder(project), "$id.jsonl")
+    internal val file get() = File(owner.linux.chatFolder(project), "$id.jsonl")
 
     private fun <T> change(block: ChatLog.() -> T): T {
         val before = _state.value
@@ -57,6 +66,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     private fun start(): Run? {
         run?.let { return it }
         val s = _state.value
+        if (Chats.isQuick(project)) File(owner.linux.projects, project).mkdirs()
         val args = arrayListOf(
             "/root/.local/bin/claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", s.mode,
@@ -162,9 +172,11 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     fun stop() = post(control("interrupt"))
 
     fun setMode(mode: String) {
-        change { update { it.copy(mode = mode) } }
-        owner.settings.chatMode = mode
-        post(control("set_permission_mode").apply { getJSONObject("request").put("mode", mode) })
+        val request = control("set_permission_mode").apply { getJSONObject("request").put("mode", mode) }
+        change { askMode(request.getString("request_id"), mode) }
+        // Plan and Don't ask are for one chat; the others are also what the next chat starts with.
+        if (mode != "plan" && mode != "dontAsk") owner.settings.chatMode = mode
+        post(request)
     }
 
     fun setModel(model: String) {
@@ -186,7 +198,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     }
 }
 
-class PastChat(val id: String, val title: String, val time: Long)
+class PastChat(val project: String, val id: String, val title: String, val time: Long)
 
 /** All conversations that are open. Lives with the app, so Claude keeps working when the screen is left. */
 class Chats(
@@ -204,6 +216,26 @@ class Chats(
     fun fresh(project: String) = put(Chat(project, UUID.randomUUID().toString(), this))
     fun past(project: String, id: String) = _open.value[project]?.takeIf { it.id == id } ?: put(Chat(project, id, this))
 
+    /**
+     * A chat that needs no project first. It gets a folder of its own, so several can work at the same time.
+     * One that nobody has written in yet is used again.
+     */
+    fun quick(): Chat {
+        _open.value.values.firstOrNull { isQuick(it.project) && it.state.value.items.isEmpty() && !it.file.isFile }?.let { return it }
+        val id = UUID.randomUUID().toString()
+        val chat = put(Chat(QUICK + id.take(8), id, this))
+        File(linux.projects, chat.project).mkdirs()
+        if (!tidied) { tidied = true; scope.launch(Dispatchers.IO) { runCatching { tidy() } } }
+        return chat
+    }
+
+    private var tidied = false
+
+    /** Removes the empty folders of chats that were opened but never written in. A folder with files in it stays. */
+    private fun tidy() = linux.projects.listFiles().orEmpty().filter { isQuick(it.name) }.forEach {
+        if (it.name !in _open.value && chatFiles(it.name).isEmpty()) it.delete()
+    }
+
     private fun put(chat: Chat): Chat {
         close(chat.project)
         _open.value += chat.project to chat
@@ -211,7 +243,11 @@ class Chats(
     }
 
     /** The screen was left: a chat with nothing to do gives its memory back. */
-    fun leave(chat: Chat) { if (!chat.state.value.busy) chat.sleep() }
+    fun leave(chat: Chat) {
+        if (chat.state.value.busy) return
+        chat.sleep()
+        if (isQuick(chat.project) && chat.state.value.items.isNotEmpty()) _open.update { if (it[chat.project] === chat) it - chat.project else it }
+    }
 
     fun close(project: String) {
         _open.value[project]?.sleep()
@@ -219,30 +255,61 @@ class Chats(
         onBusy()
     }
 
+    fun close(project: String, id: String) { if (_open.value[project]?.id == id) close(project) }
+
     fun closeAll() = _open.value.keys.toList().forEach(::close)
 
     internal fun changed(chat: Chat, before: ChatState, now: ChatState) {
         if (before.busy != now.busy) onBusy()
         if (_open.value[chat.project] !== chat) return
         val finished = before.busy && !now.busy
-        if (finished && onScreen() !== chat) chat.sleep()
+        if (finished && onScreen() !== chat) leave(chat)
         if (now.asks.size > before.asks.size) onWaiting(chat, false)
         else if (finished && now.items.lastOrNull() !is UserItem) onWaiting(chat, true)
     }
 
     /** Saved conversations of a project, newest first. Reads files: not for the main thread. */
     fun saved(project: String): List<PastChat> =
-        linux.chatFolder(project).listFiles().orEmpty().filter { it.name.endsWith(".jsonl") }.sortedByDescending { it.lastModified() }.take(40)
-            .mapNotNull { f -> title(f)?.let { PastChat(f.name.removeSuffix(".jsonl"), it, f.lastModified()) } }
+        list(chatFiles(project).map { project to it })
+
+    /** Saved conversations of the whole app, newest first. Reads files: not for the main thread. */
+    fun recent(): List<PastChat> = list(linux.projects.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
+        .flatMap { p -> chatFiles(p.name).map { p.name to it } }.distinctBy { it.second.path })
+
+    private fun chatFiles(project: String) = linux.chatFolder(project).listFiles().orEmpty().filter { it.name.endsWith(".jsonl") }
+
+    private fun list(files: List<Pair<String, File>>) = files.map { Triple(it.first, it.second, it.second.lastModified()) }
+        .sortedByDescending { it.third }.take(40)
+        .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), it, time) } }
+
+    private class Known(val time: Long, val size: Long, val title: String?)
+    private val titles = ConcurrentHashMap<String, Known>()
+
+    /** [title], read again only when the file has changed. */
+    fun titleOf(f: File): String? {
+        val time = f.lastModified()
+        val size = f.length()
+        titles[f.path]?.let { if (it.time == time && it.size == size) return it.title }
+        return title(f).also { titles[f.path] = Known(time, size, it) }
+    }
+
+    fun title(chat: Chat): String? = chat.file.takeIf { it.isFile }?.let(::titleOf)
 
     fun delete(project: String, id: String) {
-        if (_open.value[project]?.id == id) close(project)
+        close(project, id)
+        if (isQuick(project)) { linux.deleteProject(project); return }
         val dir = linux.chatFolder(project)
         File(dir, "$id.jsonl").delete()
         File(dir, id).takeIf { it.isDirectory }?.let(linux::delete)
     }
 
     companion object {
+        private const val QUICK = "chat-"
+        private val QUICK_NAME = Regex("chat-[0-9a-f]{8}")
+
+        /** Whether a project folder belongs to a chat that was started without a project. */
+        fun isQuick(project: String) = QUICK_NAME.matches(project)
+
         /** A saved chat's own title, else the start of its first message; null when nobody wrote in it. */
         fun title(f: File): String? = runCatching {
             var given: String? = null

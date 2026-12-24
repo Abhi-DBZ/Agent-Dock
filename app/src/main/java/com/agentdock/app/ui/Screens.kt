@@ -3,6 +3,7 @@ package com.agentdock.app.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,15 +23,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.agentdock.app.app
 import com.agentdock.app.chat.Chat
+import com.agentdock.app.chat.Chats
 import com.agentdock.app.linux.Kind
 import com.agentdock.app.linux.Linux
 import com.agentdock.app.linux.Session
@@ -74,7 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Decides which screen shows: setup until Claude Code is installed, then projects, a terminal or settings. */
+/** Decides which screen shows: setup until Claude Code is installed, then a new chat, with projects, terminals and settings a tap away. */
 @Composable
 fun AppScreen() {
     val app = LocalContext.current.app
@@ -88,12 +94,19 @@ fun AppScreen() {
             if (terminal.ended.value) app.sessions.close(terminal)
             app.terminal = null
         })
-        chat != null -> ChatScreen(chat, onSwitch = { app.chat = it }, onTerminal = { app.terminal = it }, onBack = {
-            app.chats.leave(chat)
-            app.chat = null
-        })
         app.inSettings -> SettingsScreen(onBack = { app.inSettings = false }, onOpen = { app.terminal = it })
-        setup is Setup.Ready -> ProjectsScreen(onChat = { app.chat = it }, onOpen = { app.terminal = it }, onSettings = { app.inSettings = true })
+        chat != null -> key(chat) {
+            val switch = { next: Chat -> if (next !== chat) { app.chats.leave(chat); app.chat = next } }
+            val back = { app.chats.leave(chat); app.chat = null }
+            if (!Chats.isQuick(chat.project)) ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back)
+            else HomeMenu(chat, switch, onTerminal = { app.terminal = it }, onProjects = { back(); app.inProjects = true },
+                onSettings = { app.inSettings = true }) { menu, newProject ->
+                ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back, onMenu = menu, onNewProject = newProject)
+            }
+        }
+        setup is Setup.Ready && app.inProjects ->
+            ProjectsScreen(onChat = { app.chat = it }, onOpen = { app.terminal = it }, onBack = { app.inProjects = false })
+        setup is Setup.Ready -> LaunchedEffect(Unit) { app.chat = app.chats.quick() }
         else -> SetupScreen(setup, onOpen = { app.terminal = it })
     }
 
@@ -184,12 +197,13 @@ private fun SetupScreen(setup: Setup, onOpen: (Session) -> Unit) {
 private class Project(val name: String, val changed: Long)
 
 private fun listProjects(dir: File) =
-    dir.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.map { Project(it.name, it.lastModified()) }
+    dir.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") && !Chats.isQuick(it.name) }.map { Project(it.name, it.lastModified()) }
         .sortedByDescending { it.changed }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, onSettings: () -> Unit) {
+private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val app = ctx.app
     val scope = rememberCoroutineScope()
@@ -203,12 +217,12 @@ private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, on
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Projects") }, actions = {
-                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+            TopAppBar(title = { Text("Projects") }, navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
             })
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New project") })
+            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Outlined.Add, "New project") }, text = { Text("New project") })
         },
     ) { pad ->
         val list = projects
@@ -216,7 +230,7 @@ private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, on
             Column(Modifier.fillMaxSize().padding(pad).padding(28.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 BigIcon(Icons.Outlined.Folder)
                 Spacer(Modifier.height(16.dp))
-                Text("A project is a folder Claude works in. Add your first one.",
+                Text("A project keeps its files and all chats about it together. For a quick question, just start a new chat.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
@@ -236,16 +250,7 @@ private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, on
         }
     }
 
-    if (adding) NewProjectDialog(
-        taken = projects.orEmpty().map { it.name },
-        onDismiss = { adding = false },
-        onCreate = { name ->
-            adding = false
-            if (File(app.linux.projects, name).mkdirs()) onChat(app.chats.fresh(name))
-            else Toast.makeText(ctx, "Could not create the folder", Toast.LENGTH_LONG).show()
-        },
-        onClone = { name, url -> adding = false; onOpen(app.sessions.clone(name, url)) },
-    )
+    if (adding) NewProject(onDismiss = { adding = false }, onChat, onOpen)
     deleting?.let { name ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -295,33 +300,59 @@ private fun ProjectCard(name: String, status: String?, onClick: () -> Unit, onCl
     }
 }
 
+/** Starts a project: an empty one opens as a chat, one from GitHub shows its download first. */
+@Composable
+fun NewProject(onDismiss: () -> Unit, onChat: (Chat) -> Unit, onOpen: (Session) -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.app
+    val taken = remember { app.linux.projects.list().orEmpty().toList() }
+    NewProjectDialog(
+        taken, onDismiss,
+        onCreate = { name ->
+            onDismiss()
+            if (File(app.linux.projects, name).mkdirs()) onChat(app.chats.fresh(name))
+            else Toast.makeText(ctx, "Could not create the folder", Toast.LENGTH_LONG).show()
+        },
+        onClone = { name, url -> onDismiss(); onOpen(app.sessions.clone(name, url)) },
+    )
+}
+
+/** Asks for a name only, and even that may stay empty. Copying from GitHub is a second step for those who want it. */
 @Composable
 private fun NewProjectDialog(taken: List<String>, onDismiss: () -> Unit, onCreate: (String) -> Unit, onClone: (String, String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    val url = text.trim().takeIf { it.startsWith("https://") }
-    val name = if (url != null) Linux.nameFromRepo(url) else Linux.projectName(text)
+    val field = remember { TextFieldState() }
+    val text = field.text.toString()
+    var github by remember { mutableStateOf(false) }
+    val suggested = remember(taken) { generateSequence(1) { it + 1 }.map { "project-$it" }.first { it !in taken } }
+    val url = text.trim().takeIf { github && it.startsWith("https://") }
+    val name = if (github) url?.let(Linux::nameFromRepo) else if (text.isBlank()) suggested else Linux.projectName(text)?.takeUnless(Chats::isQuick)
     val exists = name != null && name in taken
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New project") },
+        title = { Text(if (github) "Copy from GitHub" else "New project") },
         text = {
-            OutlinedTextField(
-                text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), isError = exists,
-                label = { Text("Name or GitHub link") },
-                supportingText = {
-                    Text(when {
-                        exists -> "You already have a project called $name"
-                        url != null && name != null -> "Downloads the repository into $name"
-                        name != null && name != text.trim() -> "Will be saved as $name"
-                        else -> "Paste an https:// link to copy an existing project"
-                    })
-                },
-            )
+            Column {
+                OutlinedTextField(
+                    field, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth(), isError = exists,
+                    label = { Text(if (github) "Link" else "Name") },
+                    placeholder = { Text(if (github) "https://github.com/..." else suggested) },
+                    supportingText = {
+                        Text(when {
+                            exists -> "You already have a project called $name"
+                            github && name != null -> "Will be saved as $name"
+                            github -> "Paste the link of the project's page"
+                            name != null && text.isNotBlank() && name != text.trim() -> "Will be saved as $name"
+                            else -> "You can leave this empty"
+                        })
+                    },
+                )
+                TextButton(onClick = { github = !github; field.clearText() }) { Text(if (github) "Start an empty one instead" else "Copy one from GitHub instead") }
+            }
         },
         confirmButton = {
             TextButton(enabled = name != null && !exists, onClick = {
                 if (name != null) if (url != null) onClone(name, url) else onCreate(name)
-            }) { Text(if (url != null) "Download" else "Create") }
+            }) { Text(if (github) "Download" else "Create") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

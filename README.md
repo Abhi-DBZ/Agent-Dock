@@ -9,19 +9,22 @@ You write what you want, see each step in plain words, and approve changes with 
   <img src="screenshots/new-chat.png" width="24%" alt="New chat" />
   <img src="screenshots/permission.png" width="24%" alt="Claude asks before saving a file" />
   <img src="screenshots/past-chat.png" width="24%" alt="A finished chat" />
-  <img src="screenshots/projects.png" width="24%" alt="Projects" />
+  <img src="screenshots/menu.png" width="24%" alt="Menu with all chats" />
 </p>
 
 ## What it does
 
 - **Chat, not a terminal**: replies as they are written, with code blocks, tables and links.
-- **You stay in control**: Allow or Don't allow buttons that show exactly what would change. Or choose *Plan first* or *Edits allowed*.
-- **Projects**: each one is its own folder. Start empty or copy one from GitHub.
-- **Photos**: add screenshots or pictures to a message.
-- **Past chats**: reopen, carry on or delete them.
+- **Just start typing**: the app opens on a new chat. No name, folder or link needed.
+- **You stay in control**: Allow or Don't allow buttons that show exactly what would change. Or pick another way of
+  working: *Accept edits*, *Plan*, *Auto* or *Don't ask*.
+- **Projects**: keep files and chats about one thing together. Start empty or copy one from GitHub.
+- **Pictures**: add photos or paste a copied image.
+- **All chats in one menu**: reopen, carry on or delete them. Several can work at the same time.
 - **Works in the background**, and tells you when Claude is done or needs an answer.
 - **Pick the model**, type `/` for commands, or open the full terminal when you want it.
-- **Material You** colours, dark and pure black themes, optional fingerprint lock.
+- **Your look**: wallpaper colours, Claude orange, monochrome and 26 more, with light, dark and pure black themes.
+- **Optional fingerprint lock.**
 - **Updates itself** from this page: Settings > App updates.
 
 ## Your chats stay on the phone
@@ -37,7 +40,7 @@ What you write is still sent to Anthropic so Claude can answer.
 1. Download the `.apk` from the [newest release](https://github.com/Abhi-DBZ/Agent-Dock/releases/latest) and open it.
    Android asks once to allow installs from your browser.
 2. Tap **Set up**, then **Install Claude Code**. This downloads about 500 MB, so use Wi-Fi.
-3. Make a project, send a message, and sign in when asked.
+3. Type a message, and sign in when asked.
 
 You need a 64-bit phone with Android 10 or newer, at least 2 GB of free storage (6 GB of memory or more is best), and
 your own Claude account.
@@ -59,6 +62,9 @@ Because Android only lets apps built for an older version run downloaded program
 ```
 
 Needs JDK 17, Android SDK 37 and NDK 28.2. Without a key in `keystore/`, the build is signed with your debug key.
+
+Every push to `main` is tested and built on GitHub. When `versionName` in `app/build.gradle.kts` is new, it is also
+released, with the notes from [CHANGELOG.md](CHANGELOG.md), and the app offers it as an update.
 
 ## Notes
 

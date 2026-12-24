@@ -79,6 +79,21 @@ class ChatTest {
         assertFalse(log.snapshot().busy)
     }
 
+    @Test fun goesBackWhenAModeIsRefused() {
+        val log = ChatLog()
+        log.accept(JSONObject("""{"type":"control_response","response":{"subtype":"success","request_id":"init","response":{"current_permission_mode":"acceptEdits"}}}"""))
+        assertEquals("the mode Claude Code really started in", "acceptEdits", log.snapshot().mode)
+        log.askMode("a", "auto")
+        assertEquals("auto", log.snapshot().mode)
+        log.accept(JSONObject("""{"type":"control_response","response":{"subtype":"error","request_id":"a","error":"no"}}"""))
+        assertEquals("acceptEdits", log.snapshot().mode)
+        assertTrue((log.snapshot().items.single() as NoticeItem).text.contains("back to Accept edits"))
+        log.askMode("b", "plan")
+        log.accept(JSONObject("""{"type":"control_response","response":{"subtype":"success","request_id":"b","response":{"mode":"plan"}}}"""))
+        assertEquals("plan", log.snapshot().mode)
+        assertEquals(1, log.snapshot().items.size)
+    }
+
     @Test fun stoppingIsNotAnError() {
         val log = ChatLog()
         log.user("count")

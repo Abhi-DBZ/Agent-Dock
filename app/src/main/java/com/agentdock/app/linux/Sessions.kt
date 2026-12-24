@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.system.Os
 import android.system.OsConstants
+import com.agentdock.app.chat.Chats
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,7 @@ class Sessions(private val linux: Linux, private val onBell: (Session) -> Unit, 
     fun login(): Session = start("", "Sign in to Claude", Kind.LOGIN, "/root", "/root/.local/bin/claude", "auth", "login")
 
     fun shell(project: String): Session =
-        running(project, Kind.SHELL) ?: start(project, "$project (shell)", Kind.SHELL, "/root/projects/$project", "/bin/bash")
+        running(project, Kind.SHELL) ?: start(project, if (Chats.isQuick(project)) "Terminal" else "$project (shell)", Kind.SHELL, "/root/projects/$project", "/bin/bash")
 
     private fun start(project: String, title: String, kind: Kind, cwd: String, vararg command: String): Session {
         val l = linux.launch(cwd, *command)

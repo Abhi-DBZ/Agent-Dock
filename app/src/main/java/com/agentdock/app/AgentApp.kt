@@ -37,7 +37,7 @@ class AgentApp : Application() {
 
     val chats by lazy {
         Chats(linux, settings, scope,
-            onWaiting = { chat, finished -> if (!visible) Notices.attention(this, chat.project, finished) },
+            onWaiting = { chat, finished -> if (!visible) Notices.attention(this, if (Chats.isQuick(chat.project)) "Tap to open the chat" else chat.project, finished) },
             onBusy = { scope.launch { keepAlive() } },
             onScreen = { chat })
     }
@@ -46,6 +46,7 @@ class AgentApp : Application() {
     var chat by mutableStateOf<Chat?>(null)
     var terminal by mutableStateOf<Session?>(null)
     var inSettings by mutableStateOf(false)
+    var inProjects by mutableStateOf(false)
 
     /** Whether the app is on screen (a bell then needs no notification). */
     var visible = false

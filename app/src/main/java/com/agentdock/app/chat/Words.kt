@@ -95,9 +95,11 @@ object Words {
     }
 
     fun mode(value: String) = when (value) {
-        "acceptEdits" -> "Edits allowed"
-        "plan" -> "Plan first"
-        "bypassPermissions", "dontAsk", "auto" -> "Automatic"
+        "acceptEdits" -> "Accept edits"
+        "plan" -> "Plan"
+        "auto" -> "Auto"
+        "dontAsk" -> "Don't ask"
+        "bypassPermissions" -> "Allow everything"
         else -> "Ask first"
     }
 }

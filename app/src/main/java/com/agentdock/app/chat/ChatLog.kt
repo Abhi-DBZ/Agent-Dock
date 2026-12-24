@@ -73,6 +73,14 @@ class ChatLog(private val prefix: String = "") {
 
     fun notice(text: String, error: Boolean = false, signIn: Boolean = false) { items += NoticeItem(key("n"), text, error, signIn) }
 
+    private val modesAsked = HashMap<String, String>()
+
+    /** Shows the new mode at once; if Claude Code refuses it (see [accept]), the old one comes back. */
+    fun askMode(requestId: String, mode: String) {
+        modesAsked[requestId] = state.mode
+        state = state.copy(mode = mode)
+    }
+
     fun answered(id: String) { asks.removeAll { it.id == id } }
 
     /** The program ended: nothing is live any more. */
@@ -110,13 +118,22 @@ class ChatLog(private val prefix: String = "") {
                 ?.optDouble("utilization", -1.0)?.takeIf { it >= 0 }?.let { state = state.copy(used = Math.round(it * 100).toInt()) }
             "control_request" -> return request(m)
             "control_cancel_request" -> answered(m.str("request_id"))
-            "control_response" -> m.optJSONObject("response")?.optJSONObject("response")?.let(::hello)
+            "control_response" -> m.optJSONObject("response")?.let { r ->
+                val before = modesAsked.remove(r.str("request_id"))
+                if (before != null && r.str("subtype") == "error") {
+                    notice("${Words.mode(state.mode)} mode isn't available with this model or account, so it's back to ${Words.mode(before)}.")
+                    state = state.copy(mode = before)
+                }
+                r.optJSONObject("response")?.let(::hello)
+            }
         }
         return null
     }
 
     /** The answer to our "initialize": which models and /commands there are. */
     private fun hello(r: JSONObject) {
+        // The mode it really started in: Auto, for one, falls back to asking where it isn't available.
+        if (modesAsked.isEmpty()) r.str("current_permission_mode").takeIf { it.isNotEmpty() }?.let { state = state.copy(mode = it) }
         r.optJSONArray("models")?.objects()?.let { l ->
             state = state.copy(models = l.map { Choice(it.str("value"), it.str("displayName"), it.str("description")) })
         }
