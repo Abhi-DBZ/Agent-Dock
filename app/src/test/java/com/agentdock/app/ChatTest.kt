@@ -3,6 +3,9 @@ package com.agentdock.app
 import com.agentdock.app.chat.Block
 import com.agentdock.app.chat.ChatLog
 import com.agentdock.app.chat.Chats
+import com.agentdock.app.chat.Doing
+import com.agentdock.app.chat.ChatState
+import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Markdown
 import com.agentdock.app.chat.NoticeItem
 import com.agentdock.app.chat.TextItem
@@ -199,5 +202,14 @@ class ChatTest {
         assertEquals(listOf(limit), log.snapshot().limits)
         val none = ChatLog().apply { askUsage("c"); accept(answer("c", "'subtype':'success','response':{'rate_limits':null}")) }
         assertEquals(emptyList<Any>(), none.snapshot().limits)
+    }
+
+    @Test fun tellsWhatAChatIsDoing() {
+        assertNull(Doing.of(null, false))
+        assertNull(Doing.of(ChatState(), false))
+        assertEquals(Doing.DONE, Doing.of(null, true))
+        assertEquals(Doing.WORKING, Doing.of(ChatState(busy = true), true))
+        val ask = Ask("a", "Bash", JSONObject(), "Bash", null)
+        assertEquals(Doing.WAITING, Doing.of(ChatState(busy = true, asks = listOf(ask)), false))
     }
 }

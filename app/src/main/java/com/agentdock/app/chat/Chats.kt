@@ -50,6 +50,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
 
     /** Shows the saved messages and gets Claude Code ready, so the first answer comes quickly. */
     fun open() {
+        owner.seen(id)
         owner.scope.launch(Dispatchers.IO) {
             val first = synchronized(this@Chat) { !loaded.also { loaded = true } }
             if (first) {
@@ -218,6 +219,19 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     }
 }
 
+/** What a chat in a list is up to. [DONE] stays until the chat is opened. */
+enum class Doing {
+    WORKING, WAITING, DONE;
+    companion object {
+        fun of(state: ChatState?, done: Boolean): Doing? = when {
+            state?.asks?.isNotEmpty() == true -> WAITING
+            state?.busy == true -> WORKING
+            done -> DONE
+            else -> null
+        }
+    }
+}
+
 class PastChat(val project: String, val id: String, val title: String, val time: Long)
 
 /** All conversations that are open. Lives with the app, so Claude keeps working when the screen is left. */
@@ -229,6 +243,11 @@ class Chats(
     private val _open = MutableStateFlow<Map<String, Chat>>(emptyMap())
     /** The open conversation of each project. */
     val open: StateFlow<Map<String, Chat>> = _open
+
+    private val _done = MutableStateFlow<Set<String>>(emptySet())
+    /** Ids of chats Claude finished while another screen was open, and that nobody has looked at since. */
+    val done: StateFlow<Set<String>> = _done
+    internal fun seen(id: String) = _done.update { it - id }
 
     fun working() = _open.value.values.count { it.state.value.busy }
 
@@ -270,8 +289,10 @@ class Chats(
     }
 
     fun close(project: String) {
-        _open.value[project]?.sleep()
+        val chat = _open.value[project]
+        chat?.sleep()
         _open.value -= project
+        chat?.let { seen(it.id) } // Stopped on purpose, not finished.
         onBusy()
     }
 
@@ -283,7 +304,8 @@ class Chats(
         if (before.busy != now.busy) onBusy()
         if (_open.value[chat.project] !== chat) return
         val finished = before.busy && !now.busy
-        if (finished && onScreen() !== chat) leave(chat)
+        if (now.busy && !before.busy) seen(chat.id)
+        if (finished && onScreen() !== chat) { _done.update { it + chat.id }; leave(chat) }
         if (now.asks.size > before.asks.size) onWaiting(chat, false)
         else if (finished && now.items.lastOrNull() !is UserItem) onWaiting(chat, true)
     }

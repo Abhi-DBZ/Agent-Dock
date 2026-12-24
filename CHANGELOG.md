@@ -11,6 +11,7 @@
 
 - Set how hard Claude thinks, from Low to Max, with the new Effort button under the message box
 - The side menu shows how much of your 5-hour and weekly limits is used, and when they reset. Tap for all limits
+- Dots in the chat lists: green while Claude works, orange when it has finished and you have not looked yet, blue when it waits for you
 - Rename a chat: tap its name, or use the menu at the top right
 - Change the size of chat text in Settings
 - New chat has a clearer icon, a speech bubble with a plus

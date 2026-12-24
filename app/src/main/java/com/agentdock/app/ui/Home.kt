@@ -74,7 +74,8 @@ fun HomeMenu(
     val state by chat.state.collectAsState()
     var usage by remember { mutableStateOf(false) }
     LaunchedEffect(showing, chat) { if (showing) chat.askUsage() }
-    LaunchedEffect(showing, reload, open) { if (showing) chats = withContext(Dispatchers.IO) { app.chats.recent() } }
+    val done by app.chats.done.collectAsState()
+    LaunchedEffect(showing, reload, open, done) { if (showing) chats = withContext(Dispatchers.IO) { app.chats.recent() } }
     fun close() { scope.launch { drawer.close() } }
 
     ModalNavigationDrawer(
@@ -94,10 +95,8 @@ fun HomeMenu(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
                     }
                     items(chats, key = { it.project + "/" + it.id }) { p ->
-                        val now = open[p.project]?.takeIf { it.id == p.id }?.state?.collectAsState()?.value
                         val current = p.id == chat.id
                         PastRow(p, current,
-                            status = if (now?.asks?.isNotEmpty() == true) "Waiting for you" else if (now?.busy == true) "Working" else null,
                             onClick = { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }, onDelete = { deleting = p })
                     }
                 }

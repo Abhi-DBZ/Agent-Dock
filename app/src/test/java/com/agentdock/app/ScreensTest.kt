@@ -362,4 +362,24 @@ class ScreensTest {
         rule.onNodeWithText("5-hour limit").performClick()
         shows("Weekly limit for Fable"); picture("22-all-limits")
     }
+
+    @Test fun showsWhichChatsNeedALook() {
+        shows("Just start typing")
+        rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
+        rule.onNodeWithContentDescription("Send").performClick()
+        shows("Save hello.txt?")
+        val first = app.chat!!
+        File(app.linux.chatFolder(first.project).apply { mkdirs() }, "${first.id}.jsonl")
+            .writeText(javaClass.getResource("/saved.jsonl")!!.readText().replace("Portfolio page", "Hello file"))
+        rule.onNodeWithContentDescription("New chat").performClick()
+        shows("Hello file"); shows("Waiting for you"); picture("23-waiting")
+        first.allow(first.state.value.asks.first())
+        shows("Finished, "); picture("24-finished-dot")
+        assertEquals(setOf(first.id), app.chats.done.value)
+        rule.onNodeWithText("Hello file").performClick()
+        shows("Your page is ready")
+        rule.waitUntil(5_000) { app.chats.done.value.isEmpty() }
+        rule.runOnUiThread { app.chats.close(app.chat!!.project) }
+        assertTrue("closing is not finishing", app.chats.done.value.isEmpty())
+    }
 }

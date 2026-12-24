@@ -140,6 +140,7 @@ import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Choice
 import com.agentdock.app.chat.DiffLine
+import com.agentdock.app.chat.Doing
 import com.agentdock.app.chat.Item
 import com.agentdock.app.chat.NoticeItem
 import com.agentdock.app.chat.PastChat
@@ -184,7 +185,9 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     var reload by remember { mutableStateOf(0) }
     val list = rememberLazyListState()
     LaunchedEffect(chat) { chat.open() }
-    LaunchedEffect(chat, reload, sheet) { saved = withContext(Dispatchers.IO) { if (quick) app.chats.recent() else app.chats.saved(chat.project) }.filter { it.id != chat.id || sheet.isNotEmpty() } }
+    val open by app.chats.open.collectAsState()
+    val done by app.chats.done.collectAsState()
+    LaunchedEffect(chat, reload, sheet, open, done) { saved = withContext(Dispatchers.IO) { if (quick) app.chats.recent() else app.chats.saved(chat.project) }.filter { it.id != chat.id || sheet.isNotEmpty() } }
 
     // The list is drawn from the bottom up, so index 0 is the newest message.
     val newest = state.items.size
@@ -695,14 +698,24 @@ private fun PastSheet(chats: List<PastChat>, current: String, onDismiss: () -> U
 }
 
 @Composable
-internal fun PastRow(p: PastChat, current: Boolean, status: String? = null, showProject: Boolean = true, onClick: () -> Unit, onDelete: (() -> Unit)? = null) {
+internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true, onClick: () -> Unit, onDelete: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
+    val chats = LocalContext.current.app.chats
+    val open by chats.open.collectAsState()
+    val done by chats.done.collectAsState()
+    val doing = Doing.of(open[p.project]?.takeIf { it.id == p.id }?.state?.collectAsState()?.value, p.id in done)
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val time = DateUtils.getRelativeTimeSpanString(p.time).toString()
-            Text(status ?: if (current) "Open now" else if (showProject && !Chats.isQuick(p.project)) "${p.project}, $time" else time, style = MaterialTheme.typography.bodySmall,
-                color = if (current || status != null) cs.primary else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val time = if (System.currentTimeMillis() - p.time < DateUtils.MINUTE_IN_MILLIS) "Just now" else DateUtils.getRelativeTimeSpanString(p.time).toString()
+            val status = when (doing) { Doing.WORKING -> "Working"; Doing.WAITING -> "Waiting for you"; Doing.DONE -> "Finished, $time"; null -> null }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (doing != null) Box(Modifier.padding(end = 6.dp).size(10.dp).background(when (doing) {
+                    Doing.WORKING -> Color(0xFF34B25F); Doing.DONE -> Color(0xFFF28C28); Doing.WAITING -> Color(0xFF4A90F2)
+                }, CircleShape))
+                Text(status ?: if (current) "Open now" else if (showProject && !Chats.isQuick(p.project)) "${p.project}, $time" else time, style = MaterialTheme.typography.bodySmall,
+                    color = if (current || status != null) cs.primary else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete chat", tint = cs.onSurfaceVariant) }
     }
