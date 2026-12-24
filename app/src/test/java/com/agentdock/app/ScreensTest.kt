@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import com.agentdock.app.chat.Chats
@@ -56,20 +57,32 @@ class ScreensTest {
         private val got = LinkedBlockingQueue<JSONObject>()
         private val done = CountDownLatch(1)
         init {
-            thread(isDaemon = true) { runCatching { fromApp.bufferedReader().forEachLine { got.put(JSONObject(it)) } }; done.countDown() }
+            thread(isDaemon = true) {
+                runCatching {
+                    fromApp.bufferedReader().forEachLine {
+                        val m = JSONObject(it)
+                        if (m.optJSONObject("request")?.optString("subtype") == "get_usage") write(usage(m.getString("request_id"))) else got.put(m)
+                    }
+                }
+                done.countDown()
+            }
             thread(isDaemon = true) {
                 runCatching {
                     fun waitFor(type: String) { while (got.take().getString("type") != type) Unit }
-                    val w = toApp.bufferedWriter()
                     waitFor("control_request")
                     for ((i, l) in lines.withIndex()) {
                         if (i == 1) waitFor("user")
-                        w.write(l + "\n"); w.flush()
+                        write(l)
                         if (JSONObject(l).getString("type") == "control_request") waitFor("control_response")
                     }
                 }
             }
         }
+        private fun write(line: String) = synchronized(toApp) { toApp.write((line + "\n").toByteArray()); toApp.flush() }
+        private fun usage(id: String) = """{"type":"control_response","response":{"subtype":"success","request_id":"$id","response":{"rate_limits":{"limits":[
+            {"kind":"session","group":"session","percent":9,"resets_at":"2026-12-24T18:10:00+00:00","scope":null},
+            {"kind":"weekly_all","group":"weekly","percent":92.4,"resets_at":"2026-12-30T00:00:00+00:00","scope":null},
+            {"kind":"weekly_scoped","group":"weekly","percent":0,"resets_at":null,"scope":{"model":{"id":null,"display_name":"Fable"}}}]}}}}""".replace("\n", "")
         override fun getOutputStream(): OutputStream = output
         override fun getInputStream(): InputStream = input
         override fun getErrorStream(): InputStream = "".byteInputStream()
@@ -253,5 +266,100 @@ class ScreensTest {
         rule.waitForIdle(); picture("8-details")
         rule.onNodeWithContentDescription("Back").performClick()
         shows("Just start typing")
+    }
+
+    private fun openStorage() {
+        rule.runOnUiThread { app.inSettings = true }
+        shows("Chat text size")
+        rule.onNodeWithText("Storage").performScrollTo().performClick()
+        shows("Old Claude Code versions")
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Counting").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun removesOnlyWhatWasChosen() {
+        val linux = File(app.filesDir, "linux")
+        fun file(path: String) = File(linux, path).apply { parentFile!!.mkdirs(); writeText("x".repeat(2000)) }
+        val junk = file("tmp/old/download.bin")
+        val shared = file("root/.cache/uv/.l2s.wheel0001") // Links in a project may point here.
+        val old = file("root/.local/share/claude/versions/1.0.0")
+        val used = file("root/.local/share/claude/versions/2.0.0")
+        val signIn = file("root/.claude/.credentials.json")
+        val link = File(linux, "root/.local/bin/claude").apply { parentFile!!.mkdirs() }
+        java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get("/root/.local/share/claude/versions/2.0.0"))
+        val quick = File(app.linux.projects, "chat-00000002")
+        val saved = File(app.linux.chatFolder("my-website"), "old.jsonl")
+        shows("Just start typing")
+        openStorage(); picture("14-storage")
+        rule.onNodeWithText("Temporary files").performScrollTo().performClick()
+        rule.onNodeWithText("Old Claude Code versions").performScrollTo().performClick()
+        rule.onNodeWithText("Chats").performScrollTo().performClick()
+        rule.onNodeWithText("Remove selected", substring = true).performClick()
+        shows("Remove selected files?"); picture("15-remove")
+        assertTrue("nothing goes before it is confirmed", junk.exists() && quick.exists())
+        rule.onNodeWithText("Remove").performClick()
+        rule.waitUntil(15_000) { !junk.exists() && !old.exists() && !quick.exists() }
+        shows("Just start typing")
+        for (f in listOf(shared, used, signIn, saved, File(app.linux.projects, "budget-app"))) assertTrue("$f must stay", f.exists())
+    }
+
+    @Test fun removingLinuxTakesEverything() {
+        shows("Just start typing")
+        openStorage()
+        rule.onNodeWithText("Linux and Claude Code").performScrollTo().performClick()
+        rule.onNodeWithText("Remove everything", substring = true).performClick()
+        shows("Remove everything?")
+        rule.onNodeWithText("Remove").performClick()
+        rule.waitUntil(15_000) { !File(app.filesDir, "linux").exists() }
+        shows("Set up")
+    }
+
+    @Test fun renamesAChatAndChangesItsTextSize() {
+        shows("Portfolio page")
+        rule.onNodeWithText("Portfolio page").performClick()
+        shows("Your page is ready")
+        val saved = File(app.linux.chatFolder("my-website"), "old.jsonl")
+        val before = saved.readText()
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Rename chat").performClick()
+        shows("Leave it empty"); picture("16-rename")
+        rule.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("  My new\n name ")
+        rule.onNodeWithText("Save").performClick()
+        shows("My new name")
+        assertEquals("Claude Code's own file is left alone", before, saved.readText())
+        assertEquals("My new name", app.chats.saved("my-website").single().title)
+        rule.onNodeWithText("My new name").performClick() // Tapping the name works too.
+        shows("Leave it empty")
+        rule.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("")
+        rule.onNodeWithText("Save").performClick()
+        shows("Portfolio page")
+
+        fun height() = rule.onAllNodesWithText("Your page is ready", substring = true).onFirst().fetchSemanticsNode().size.height
+        val normal = height()
+        rule.runOnUiThread { app.settings.setChatTextSize(24) }
+        rule.waitForIdle(); picture("17-big-text")
+        assertTrue(height() > normal)
+        rule.runOnUiThread { app.settings.setChatTextSize(99) }
+        assertEquals(28, app.settings.chatTextSize.value)
+        rule.runOnUiThread { app.inSettings = true }
+        shows("Messages will look like this"); rule.onNodeWithText("Chat text size").performScrollTo(); picture("18-text-size")
+    }
+
+    @Test fun picksHowHardClaudeThinks() {
+        shows("Just start typing"); shows("Effort")
+        rule.onNodeWithText("Effort").performScrollTo().performClick()
+        shows("How hard should Claude think?"); shows("Thinks the most"); picture("19-effort")
+        rule.onNodeWithText("Extra high").performClick()
+        rule.waitUntil(5_000) { app.chat!!.state.value.effort == "xhigh" }
+        shows("Extra high"); picture("20-effort-set")
+        assertEquals("the next chat starts with it", "xhigh", app.settings.chatEffort)
+    }
+
+    @Test fun showsUsageInTheSideMenu() {
+        shows("Just start typing")
+        rule.onNodeWithContentDescription("Menu").performClick()
+        shows("5-hour limit"); shows("9% used"); shows("92% used"); shows("Resets "); picture("21-usage")
+        assertTrue(rule.onAllNodesWithText("Weekly limit for Fable").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithText("5-hour limit").performClick()
+        shows("Weekly limit for Fable"); picture("22-all-limits")
     }
 }

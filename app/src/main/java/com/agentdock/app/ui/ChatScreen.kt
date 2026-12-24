@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -56,6 +57,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -67,7 +69,6 @@ import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -80,6 +81,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
@@ -105,6 +107,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -123,10 +126,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.agentdock.app.app
 import com.agentdock.app.chat.Ask
@@ -144,11 +149,21 @@ import com.agentdock.app.chat.ThoughtItem
 import com.agentdock.app.chat.ToolItem
 import com.agentdock.app.chat.UserItem
 import com.agentdock.app.chat.Words
+import com.agentdock.app.data.Settings
 import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+
+/** Shows [content] with the text size chosen for chats. Buttons and the rest of the app keep theirs. */
+@Composable
+internal fun ChatText(content: @Composable () -> Unit) {
+    val size by LocalContext.current.app.settings.chatTextSize.collectAsState()
+    val now = LocalDensity.current
+    val scaled = if (size == Settings.CHAT_TEXT_SIZE) now else Density(now.density, now.fontScale * size / Settings.CHAT_TEXT_SIZE)
+    CompositionLocalProvider(LocalDensity provides scaled, content = content)
+}
 
 /** [onMenu] is set for a chat without a project, which has the app's menu where others have the back arrow. */
 @Composable
@@ -162,7 +177,8 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     val typing = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var title by remember { mutableStateOf<String?>(null) }
-    if (quick) LaunchedEffect(chat, state.busy) { title = withContext(Dispatchers.IO) { app.chats.title(chat) } }
+    var renames by remember { mutableStateOf(0) }
+    LaunchedEffect(chat, state.busy, renames) { title = withContext(Dispatchers.IO) { app.chats.title(chat) } }
     var sheet by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf<List<PastChat>>(emptyList()) }
     var reload by remember { mutableStateOf(0) }
@@ -175,23 +191,27 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     LaunchedEffect(newest) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
     val scrolledUp by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
 
+    // Until something was written there is nothing to name.
+    val named = state.items.isNotEmpty()
+    val name = title?.takeIf { named } ?: state.items.firstNotNullOfOrNull { it as? UserItem }?.let { it.text.lineSequence().first().ifEmpty { "Photo" } }
+        ?: if (quick) "New chat" else chat.project
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        val name = if (!quick) chat.project else title ?: state.items.firstNotNullOfOrNull { it as? UserItem }?.let { it.text.lineSequence().first().ifEmpty { "Photo" } } ?: "New chat"
-        ChatTop(name, state, onBack, onMenu, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
+        ChatTop(name, if (quick || !named) null else chat.project, state, onRename = if (named) ({ sheet = "rename" }) else null, onBack, onMenu, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) })
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.take(5), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onAsk = { chat.send(it, emptyList()) }, onOpen = { onSwitch(app.chats.past(it.project, it.id)) })
-            else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true) {
+            else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state) }
                 items(state.items.asReversed(), key = { it.key }) { Message(it, onSignIn = { onTerminal(app.sessions.login()) }) }
-            }
+            } }
             if (scrolledUp) SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), shape = CircleShape) {
                 Icon(Icons.Outlined.ArrowDownward, "Newest message")
             }
         }
-        state.asks.firstOrNull()?.let { AskCard(it, chat) }
-        Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onStop = chat::stop) { text, photos ->
+        state.asks.firstOrNull()?.let { ChatText { AskCard(it, chat) } }
+        Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop) { text, photos ->
             chat.send(text, photos.map { it.jpeg })
             scope.launch { list.scrollToItem(0) }
         }
@@ -207,6 +227,23 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
         ), state.mode, { sheet = "" }) { chat.setMode(it) }
         "model" -> PickSheet("Model", state.models.ifEmpty { listOf(Choice("default", "Default", "The list shows up once Claude has started")) },
             state.model, { sheet = "" }) { chat.setModel(it) }
+        "effort" -> PickSheet("How hard should Claude think?", efforts(state).let { can ->
+            listOf(Choice("default", "Default", "Claude Code picks what suits the model")) + listOf(
+                Choice("low", "Low", "Fastest, and uses the least of your limit"),
+                Choice("medium", "Medium", "For everyday tasks"),
+                Choice("high", "High", "Thinks longer, for harder work"),
+                Choice("xhigh", "Extra high", "For difficult problems. Slower, and uses more of your limit"),
+                Choice("max", "Max", "Thinks the most. Slowest, and uses your limit fastest"),
+            ).filter { it.value in can }
+        }, state.effort, { sheet = "" }) { chat.setEffort(it) }
+        "rename" -> RenameDialog(name, onDismiss = { sheet = "" }) { new ->
+            sheet = ""
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { runCatching { app.chats.rename(chat, new) }.isSuccess }
+                if (!ok) Toast.makeText(app, "The name could not be saved", Toast.LENGTH_LONG).show()
+                renames++
+            }
+        }
         "past" -> PastSheet(saved, chat.id, onDismiss = { sheet = "" }, onOpen = { sheet = ""; onSwitch(app.chats.past(chat.project, it.id)) }, onDelete = { p ->
             scope.launch {
                 withContext(Dispatchers.IO) { app.chats.delete(chat.project, p.id) }
@@ -216,24 +253,44 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     }
 }
 
+/** The levels the chosen model knows; empty when it has none. All of them until Claude has started and told. */
+private fun efforts(state: ChatState) = if (state.models.isEmpty()) Words.EFFORTS else state.models.firstOrNull { it.value == state.model }?.efforts ?: Words.EFFORTS
+
 @Composable
-private fun ChatTop(name: String, state: ChatState, onBack: () -> Unit, onMenu: (() -> Unit)?, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit) {
+private fun RenameDialog(name: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val field = remember { TextFieldState(name) }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("Rename chat") },
+        text = {
+            OutlinedTextField(field, Modifier.fillMaxWidth(), lineLimits = TextFieldLineLimits.SingleLine, label = { Text("Name") },
+                supportingText = { Text("Leave it empty to go back to the automatic title") })
+        },
+        confirmButton = { TextButton(onClick = { onSave(field.text.toString()) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** [project] is shown under the chat's name when it belongs to one. Tapping the name renames the chat. */
+@Composable
+private fun ChatTop(name: String, project: String?, state: ChatState, onRename: (() -> Unit)?, onBack: () -> Unit, onMenu: (() -> Unit)?, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Menu") }
         else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = onRename != null, onClickLabel = "Rename chat") { onRename?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (state.asks.isNotEmpty()) "Waiting for you" else if (state.busy) "Working" else "Ready",
+            val status = if (state.asks.isNotEmpty()) "Waiting for you" else if (state.busy) "Working" else "Ready"
+            Text(if (project == null) status else "$status, $project", maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelSmall, color = if (state.busy) cs.primary else cs.onSurfaceVariant)
         }
-        IconButton(onClick = onNew) { Icon(Icons.Outlined.EditNote, "New chat") }
+        IconButton(onClick = onNew) { Icon(Icons.Outlined.AddComment, "New chat") }
         if (onMenu == null) IconButton(onClick = onPast) { Icon(Icons.Outlined.History, "Past chats") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
                 state.used?.let { DropdownMenuItem({ Text("5-hour limit: $it% used") }, {}, enabled = false) }
+                if (onRename != null) DropdownMenuItem({ Text("Rename chat") }, { menu = false; onRename() }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                 DropdownMenuItem({ Text("Open terminal") }, { menu = false; onTerminal() }, leadingIcon = { Icon(Icons.Outlined.Terminal, null) })
             }
         }
@@ -247,7 +304,7 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, onType: () -> Unit, onNew
         Text("What should we work on?", style = MaterialTheme.typography.headlineSmall)
         val quick = Chats.isQuick(chat.project)
         if (quick) Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
-            Start(Icons.Outlined.EditNote, "New chat", "Just start typing", Modifier.weight(1f), onType)
+            Start(Icons.Outlined.AddComment, "New chat", "Just start typing", Modifier.weight(1f), onType)
             Start(Icons.Outlined.CreateNewFolder, "New project", "Keeps files and chats together", Modifier.weight(1f), onNewProject)
         }
         else Text("Claude can read, write and run files in ${chat.project}.", style = MaterialTheme.typography.bodyMedium,
@@ -499,7 +556,7 @@ private fun clipboardImages(ctx: Context): List<Uri> = ctx.getSystemService(Clip
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMode: () -> Unit, onModel: () -> Unit, onStop: () -> Unit, onSend: (String, List<Photo>) -> Unit) {
+private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMode: () -> Unit, onModel: () -> Unit, onEffort: () -> Unit, onStop: () -> Unit, onSend: (String, List<Photo>) -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -557,14 +614,14 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         }
                     }
                 }
-                BasicTextField(
+                ChatText { BasicTextField(
                     field, Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 24.dp, max = 160.dp).focusRequester(typing).contentReceiver(pasted),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     decorator = { inner ->
                         Box { if (text.isEmpty()) Text("Message Claude", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant); inner() }
                     },
-                )
+                ) }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         IconButton(onClick = { copied = clipboardHasImage(ctx); adding = true }) { Icon(Icons.Outlined.AddPhotoAlternate, "Add pictures", tint = cs.onSurfaceVariant) }
@@ -575,10 +632,11 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                                 leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) })
                         }
                     }
-                    Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                         Pill(Words.mode(state.mode), Icons.Outlined.Shield, onMode)
                         val model = state.models.firstOrNull { it.value == state.model }?.name ?: "Default"
                         Box(Modifier.widthIn(max = 130.dp)) { Pill(model.substringBefore(" ("), null, onModel) }
+                        if (efforts(state).isNotEmpty()) Pill(if (state.effort == "default") "Effort" else Words.effort(state.effort), Icons.Outlined.Speed, onEffort)
                     }
                     if (state.busy && !ready) FilledIconButton(onClick = onStop) { Icon(Icons.Outlined.Stop, "Stop") }
                     else FilledIconButton(onClick = { val p = photos; field.clearText(); photos = emptyList(); onSend(text, p) }, enabled = ready) {

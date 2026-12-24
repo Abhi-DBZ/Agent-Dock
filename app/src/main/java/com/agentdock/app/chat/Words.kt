@@ -94,6 +94,14 @@ object Words {
             a.subList(a.size - end, minOf(a.size, a.size - end + 2)).map { DiffLine(' ', it) }
     }
 
+    val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
+
+    fun effort(value: String) = when (value) {
+        "default" -> "Default"
+        "xhigh" -> "Extra high"
+        else -> value.replaceFirstChar(Char::uppercase)
+    }
+
     fun mode(value: String) = when (value) {
         "acceptEdits" -> "Accept edits"
         "plan" -> "Plan"

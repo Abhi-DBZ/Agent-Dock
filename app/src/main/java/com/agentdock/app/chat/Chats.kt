@@ -53,7 +53,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         owner.scope.launch(Dispatchers.IO) {
             val first = synchronized(this@Chat) { !loaded.also { loaded = true } }
             if (first) {
-                change { update { it.copy(mode = owner.settings.chatMode, model = owner.settings.chatModel, loading = true) } }
+                change { update { it.copy(mode = owner.settings.chatMode, model = owner.settings.chatModel, effort = owner.settings.chatEffort, loading = true) } }
                 // Read on the side, so a long chat never holds up the screen.
                 val saved = ChatLog("s")
                 if (file.isFile) runCatching { file.useLines { saved.load(it) } }
@@ -82,6 +82,8 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         val r = Run(process)
         run = r
         r.out.trySend(control("initialize").toString())
+        // Not a start option: "default" would then only lead back to the level it started with.
+        if (s.effort != "default") r.out.trySend(effortRequest(s.effort).toString())
         owner.scope.launch(Dispatchers.IO) { // to Claude Code
             runCatching {
                 process.outputStream.bufferedWriter().use { w -> for (line in r.out) { w.write(line); w.write("\n"); w.flush() } }
@@ -185,6 +187,24 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         post(control("set_model").apply { getJSONObject("request").put("model", if (model == "default") JSONObject.NULL else model) })
     }
 
+    /** Works in the middle of a chat too, from the next step Claude takes. */
+    fun setEffort(effort: String) {
+        change { update { it.copy(effort = effort) } }
+        owner.settings.chatEffort = effort
+        post(effortRequest(effort))
+    }
+
+    private fun effortRequest(effort: String) = control("apply_flag_settings").apply {
+        getJSONObject("request").put("settings", JSONObject().put("effortLevel", if (effort == "default") JSONObject.NULL else effort))
+    }
+
+    /** Looks up the account's limits; the answer comes in [ChatState.limits]. It costs none of the limit. */
+    fun askUsage() {
+        val request = control("get_usage")
+        change { askUsage(request.getString("request_id")) }
+        post(request)
+    }
+
     /** Ends the program; the conversation stays and can be carried on. */
     fun sleep() {
         val r = synchronized(this) { run.also { run = null } } ?: return
@@ -280,7 +300,7 @@ class Chats(
 
     private fun list(files: List<Pair<String, File>>) = files.map { Triple(it.first, it.second, it.second.lastModified()) }
         .sortedByDescending { it.third }.take(40)
-        .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), it, time) } }
+        .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), renamed(f) ?: it, time) } }
 
     private class Known(val time: Long, val size: Long, val title: String?)
     private val titles = ConcurrentHashMap<String, Known>()
@@ -293,13 +313,26 @@ class Chats(
         return title(f).also { titles[f.path] = Known(time, size, it) }
     }
 
-    fun title(chat: Chat): String? = chat.file.takeIf { it.isFile }?.let(::titleOf)
+    fun title(chat: Chat): String? = renamed(chat.file) ?: chat.file.takeIf { it.isFile }?.let(::titleOf)
+
+    /** Gives a chat a name of the person's own. An empty one brings the automatic title back. Writes a file: not for the main thread. */
+    fun rename(chat: Chat, name: String) {
+        val f = nameFile(chat.file)
+        val clean = name.replace(Regex("\\s+"), " ").trim().take(80)
+        if (clean.isEmpty()) f.delete() else { f.parentFile?.mkdirs(); f.writeText(clean) }
+    }
+
+    /** The name is kept beside the chat, because Claude Code may be writing to the chat's own file. */
+    private fun nameFile(chat: File) = File(chat.parentFile, chat.name.removeSuffix(".jsonl") + ".title")
+
+    private fun renamed(chat: File) = runCatching { nameFile(chat).takeIf { it.isFile }?.readText()?.trim() }.getOrNull()?.ifEmpty { null }
 
     fun delete(project: String, id: String) {
         close(project, id)
         if (isQuick(project)) { linux.deleteProject(project); return }
         val dir = linux.chatFolder(project)
         File(dir, "$id.jsonl").delete()
+        File(dir, "$id.title").delete()
         File(dir, id).takeIf { it.isDirectory }?.let(linux::delete)
     }
 

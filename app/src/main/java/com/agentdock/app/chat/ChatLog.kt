@@ -2,6 +2,7 @@ package com.agentdock.app.chat
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.OffsetDateTime
 
 /** One thing shown in the chat. */
 sealed interface Item { val key: String }
@@ -20,7 +21,11 @@ class Ask(val id: String, val tool: String, val input: JSONObject, val title: St
     val isPlan get() = tool == "ExitPlanMode"
 }
 
-class Choice(val value: String, val name: String, val hint: String)
+/** [efforts] is for models: how hard each can be told to think. */
+class Choice(val value: String, val name: String, val hint: String, val efforts: List<String> = emptyList())
+
+/** One of the account's usage limits. [percent] is how much is used, [resets] when it starts again (milliseconds), or null. */
+data class Limit(val name: String, val percent: Int, val resets: Long?)
 
 data class ChatState(
     val items: List<Item> = emptyList(),
@@ -30,10 +35,14 @@ data class ChatState(
     val loading: Boolean = false,
     val mode: String = "default",
     val model: String = "default",
+    /** How hard Claude thinks: "default", or one of [Words.EFFORTS]. */
+    val effort: String = "default",
     val models: List<Choice> = emptyList(),
     val commands: List<Choice> = emptyList(),
     /** Share of the 5-hour limit used, 0..100. The limit belongs to the account, so others count too. */
     val used: Int? = null,
+    /** All limits, main ones first. Null until asked for, empty when there is nothing to show for this account. */
+    val limits: List<Limit>? = null,
 )
 
 internal fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
@@ -81,6 +90,10 @@ class ChatLog(private val prefix: String = "") {
         state = state.copy(mode = mode)
     }
 
+    private var usageAsked = ""
+
+    fun askUsage(requestId: String) { usageAsked = requestId }
+
     fun answered(id: String) { asks.removeAll { it.id == id } }
 
     /** The program ended: nothing is live any more. */
@@ -124,7 +137,13 @@ class ChatLog(private val prefix: String = "") {
                     notice("${Words.mode(state.mode)} mode isn't available with this model or account, so it's back to ${Words.mode(before)}.")
                     state = state.copy(mode = before)
                 }
-                r.optJSONObject("response")?.let(::hello)
+                if (usageAsked.isNotEmpty() && r.str("request_id") == usageAsked) {
+                    usageAsked = ""
+                    val got = limits(r.optJSONObject("response"))
+                    // One failed look keeps the numbers from the last one.
+                    state = state.copy(limits = got.ifEmpty { state.limits.orEmpty() },
+                        used = got.firstOrNull { it.name == FIVE_HOURS }?.percent ?: state.used)
+                } else r.optJSONObject("response")?.let(::hello)
             }
         }
         return null
@@ -135,7 +154,8 @@ class ChatLog(private val prefix: String = "") {
         // The mode it really started in: Auto, for one, falls back to asking where it isn't available.
         if (modesAsked.isEmpty()) r.str("current_permission_mode").takeIf { it.isNotEmpty() }?.let { state = state.copy(mode = it) }
         r.optJSONArray("models")?.objects()?.let { l ->
-            state = state.copy(models = l.map { Choice(it.str("value"), it.str("displayName"), it.str("description")) })
+            state = state.copy(models = l.map { Choice(it.str("value"), it.str("displayName"), it.str("description"),
+                it.optJSONArray("supportedEffortLevels")?.let { e -> (0 until e.length()).map(e::optString) }.orEmpty()) })
         }
         r.optJSONArray("commands")?.objects()?.let { l ->
             state = state.copy(commands = l.map { Choice(it.str("name"), "/" + it.str("name"), it.str("description")) })
@@ -274,6 +294,19 @@ class ChatLog(private val prefix: String = "") {
     companion object {
         private const val INTERRUPTED = "[Request interrupted by user"
         private const val MAX_RESULT = 6000
+        private const val FIVE_HOURS = "5-hour limit"
+
+        /** Reads the answer to "get_usage". */
+        fun limits(r: JSONObject?): List<Limit> = r?.optJSONObject("rate_limits")?.optJSONArray("limits")?.objects().orEmpty().mapNotNull { l ->
+            val percent = l.optDouble("percent", -1.0).takeIf { it >= 0 } ?: return@mapNotNull null
+            val model = l.optJSONObject("scope")?.optJSONObject("model")?.str("display_name").orEmpty()
+            val name = when (l.str("kind")) {
+                "session" -> FIVE_HOURS
+                "weekly_all" -> "Weekly limit"
+                else -> (if (l.str("group") == "weekly") "Weekly limit" else "Limit") + if (model.isEmpty()) " (other)" else " for $model"
+            }
+            Limit(name, Math.round(percent).toInt(), runCatching { OffsetDateTime.parse(l.str("resets_at")).toInstant().toEpochMilli() }.getOrNull())
+        }
         private val COMMAND = Regex("<command-name>(/?[^<]+)</command-name>")
 
         /** What the person typed in a saved user message, or null when the message was made by Claude Code itself. */

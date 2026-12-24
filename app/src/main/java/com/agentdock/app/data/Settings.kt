@@ -36,7 +36,13 @@ class Settings(context: Context) {
     fun setTextSize(v: Int) { val s = v.coerceIn(TEXT_SIZES); _textSize.value = s; put("textSize", s) }
     fun setKeepOn(v: Boolean) { _keepOn.value = v; put("keepOn", v) }
 
-    // Chat: what a new chat starts with
+    // Chat
+    private val _chatTextSize = int("chatTextSize", CHAT_TEXT_SIZE)
+    /** Size of the messages in a chat, in sp. */
+    val chatTextSize: StateFlow<Int> = _chatTextSize
+    fun setChatTextSize(v: Int) { val s = v.coerceIn(CHAT_TEXT_SIZES); _chatTextSize.value = s; put("chatTextSize", s) }
+
+    // What a new chat starts with
     /** "default" (ask first), "acceptEdits" or "plan". */
     var chatMode: String
         get() = prefs.getString("chatMode", null) ?: "default"
@@ -45,6 +51,10 @@ class Settings(context: Context) {
     var chatModel: String
         get() = prefs.getString("chatModel", null) ?: "default"
         set(v) = prefs.edit().putString("chatModel", v).apply()
+    /** How hard Claude thinks, or "default" to leave it to Claude Code. */
+    var chatEffort: String
+        get() = prefs.getString("chatEffort", null) ?: "default"
+        set(v) = prefs.edit().putString("chatEffort", v).apply()
 
     // Privacy
     private val _lock = bool("lock", false)
@@ -63,5 +73,8 @@ class Settings(context: Context) {
         const val MODE_LIGHT = 1
         const val MODE_DARK = 2
         val TEXT_SIZES = 7..24
+        /** The size messages have in the design; other sizes scale from it. */
+        const val CHAT_TEXT_SIZE = 16
+        val CHAT_TEXT_SIZES = 12..28
     }
 }

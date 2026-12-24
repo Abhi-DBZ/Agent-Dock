@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.4
+
+**Choose what to remove**
+
+- Settings > Storage shows what each kind of file is for, how much space it takes and what happens without it
+- Remove only temporary files, old Claude Code versions, chats, projects or the sign-in, or everything at once
+
+**In the chat**
+
+- Set how hard Claude thinks, from Low to Max, with the new Effort button under the message box
+- The side menu shows how much of your 5-hour and weekly limits is used, and when they reset. Tap for all limits
+- Rename a chat: tap its name, or use the menu at the top right
+- Change the size of chat text in Settings
+- New chat has a clearer icon, a speech bubble with a plus
+
 ## v0.3
 
 **Start chatting right away**

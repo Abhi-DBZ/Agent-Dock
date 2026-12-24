@@ -1,22 +1,29 @@
 package com.agentdock.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -34,11 +41,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.text.format.DateUtils
 import com.agentdock.app.app
 import com.agentdock.app.chat.Chat
 import com.agentdock.app.chat.Chats
+import com.agentdock.app.chat.Limit
 import com.agentdock.app.chat.PastChat
 import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +71,9 @@ fun HomeMenu(
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<PastChat?>(null) }
     val showing = drawer.targetValue == DrawerValue.Open
+    val state by chat.state.collectAsState()
+    var usage by remember { mutableStateOf(false) }
+    LaunchedEffect(showing, chat) { if (showing) chat.askUsage() }
     LaunchedEffect(showing, reload, open) { if (showing) chats = withContext(Dispatchers.IO) { app.chats.recent() } }
     fun close() { scope.launch { drawer.close() } }
 
@@ -69,7 +83,7 @@ fun HomeMenu(
             ModalDrawerSheet {
                 Text("AgentDock", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 28.dp, top = 20.dp, bottom = 12.dp))
                 Column(Modifier.padding(horizontal = 12.dp)) {
-                    NavigationDrawerItem({ Text("New chat") }, false, { close(); onSwitch(app.chats.quick()) }, icon = { Icon(Icons.Outlined.EditNote, null) })
+                    NavigationDrawerItem({ Text("New chat") }, false, { close(); onSwitch(app.chats.quick()) }, icon = { Icon(Icons.Outlined.AddComment, null) })
                     NavigationDrawerItem({ Text("New project") }, false, { close(); adding = true }, icon = { Icon(Icons.Outlined.CreateNewFolder, null) })
                     NavigationDrawerItem({ Text("Projects") }, false, onProjects, icon = { Icon(Icons.Outlined.Folder, null) })
                 }
@@ -80,14 +94,18 @@ fun HomeMenu(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
                     }
                     items(chats, key = { it.project + "/" + it.id }) { p ->
-                        val state = open[p.project]?.takeIf { it.id == p.id }?.state?.collectAsState()?.value
+                        val now = open[p.project]?.takeIf { it.id == p.id }?.state?.collectAsState()?.value
                         val current = p.id == chat.id
                         PastRow(p, current,
-                            status = if (state?.asks?.isNotEmpty() == true) "Waiting for you" else if (state?.busy == true) "Working" else null,
+                            status = if (now?.asks?.isNotEmpty() == true) "Waiting for you" else if (now?.busy == true) "Working" else null,
                             onClick = { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }, onDelete = { deleting = p })
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp)) {
+                    UsageList(state.limits, short = true)
+                }
                 NavigationDrawerItem({ Text("Settings") }, false, onSettings, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), icon = { Icon(Icons.Outlined.Settings, null) })
                 Spacer(Modifier.height(4.dp))
             }
@@ -97,6 +115,18 @@ fun HomeMenu(
         BackHandler(enabled = showing) { close() }
     }
 
+    if (usage) AlertDialog(
+        onDismissRequest = { usage = false }, title = { Text("Usage") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(18.dp)) {
+                UsageList(state.limits, short = false)
+                Text("This is for your whole Claude account, so use on other devices counts too.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { usage = false }) { Text("Close") } },
+        dismissButton = { TextButton(onClick = { chat.askUsage() }) { Text("Refresh") } },
+    )
     if (adding) NewProject(onDismiss = { adding = false }, onSwitch, onTerminal)
     deleting?.let { p ->
         AlertDialog(
@@ -118,5 +148,32 @@ fun HomeMenu(
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
+    }
+}
+
+private fun resets(ctx: Context, time: Long): String {
+    val day = if (DateUtils.isToday(time)) 0 else DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
+    return "Resets " + DateUtils.formatDateTime(ctx, time, DateUtils.FORMAT_SHOW_TIME or day)
+}
+
+/** The limits as bars. [short] leaves out those for a single model. */
+@Composable
+private fun UsageList(limits: List<Limit>?, short: Boolean) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    if (limits.isNullOrEmpty()) {
+        Text(if (limits == null) "Loading usage" else "Usage can't be shown right now. Signing in or updating Claude Code in Settings may help.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        return
+    }
+    (if (short) limits.take(2) else limits).forEach { l ->
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row {
+                Text(l.name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text("${l.percent}% used", style = MaterialTheme.typography.labelLarge, color = if (l.percent >= 90) cs.error else cs.primary)
+            }
+            LinearProgressIndicator({ (l.percent / 100f).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = if (l.percent >= 90) cs.error else cs.primary)
+            l.resets?.let { Text(resets(ctx, it), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+        }
     }
 }

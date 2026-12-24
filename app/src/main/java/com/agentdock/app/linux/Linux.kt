@@ -6,12 +6,14 @@ import android.os.Build
 import android.os.Environment
 import android.os.FileObserver
 import android.system.Os
+import com.agentdock.app.chat.Chats
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -19,6 +21,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
@@ -36,6 +39,9 @@ sealed interface Setup {
     data object NeedsClaude : Setup
     data object Ready : Setup
 }
+
+/** What the app's storage is made of, as shown in Settings. Each part can be removed on its own; [LINUX] takes the rest with it. */
+enum class Part { CHATS, PROJECTS, LEFTOVERS, OLD_VERSIONS, SIGN_IN, LINUX }
 
 /** What to start in the terminal: a program with its arguments, seen from inside Linux. */
 class Launch(val path: String, val args: Array<String>, val env: Array<String>)
@@ -276,9 +282,48 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
 
     // ---- Housekeeping -----------------------------------------------------------------------------
 
-    fun sizeOnDisk(): Long {
+    /** Every part with its size in bytes. Reads the whole system: not for the main thread. */
+    fun storage(): Map<Part, Long> {
+        val sizes = Part.entries.filter { it != Part.LINUX }.associateWith { p -> filesOf(p).sumOf(::size) }
+        return sizes + (Part.LINUX to (size(root) - sizes.values.sum()).coerceAtLeast(0))
+    }
+
+    /** The files that make up a part. [Part.LINUX] is everything, so it has no list. */
+    internal fun filesOf(part: Part): List<File> = when (part) {
+        Part.CHATS -> projectFolders().filter { Chats.isQuick(it.name) }.flatMap { listOf(it, chatFolder(it.name)) }
+        Part.PROJECTS -> projectFolders().filterNot { Chats.isQuick(it.name) }.flatMap { listOf(it, chatFolder(it.name)) }
+        Part.LEFTOVERS -> (listOf("tmp", "root/.cache").flatMap { File(root, it).listFiles().orEmpty().toList() } +
+            File(root, "var/cache/apt/archives").listFiles().orEmpty().filter { it.name.endsWith(".deb") }).filterNot(::isShared)
+        Part.OLD_VERSIONS -> oldVersions()
+        Part.SIGN_IN -> listOf(File(home, ".claude/.credentials.json"))
+        Part.LINUX -> emptyList()
+    }.filter { Files.exists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }.distinct()
+
+    private fun projectFolders() = projects.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
+
+    /** Claude Code keeps earlier versions after an update. When it isn't clear which one is in use, none counts as old. */
+    private fun oldVersions(): List<File> {
+        val used = runCatching { Files.readSymbolicLink(File(home, ".local/bin/claude").toPath()).fileName.toString() }.getOrNull()
+        val all = File(home, ".local/share/claude/versions").listFiles().orEmpty().toList()
+        return if (all.none { it.name == used }) emptyList() else all.filter { it.name != used }
+    }
+
+    /** proot stands in for hard links with a hidden ".l2s." file that links elsewhere, maybe in a project, still point to. */
+    private fun isShared(f: File): Boolean {
+        var found = false
+        Files.walkFileTree(f.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                found = file.fileName.toString().startsWith(".l2s.")
+                return if (found) FileVisitResult.TERMINATE else FileVisitResult.CONTINUE
+            }
+            override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+        })
+        return found
+    }
+
+    private fun size(f: File): Long {
         var sum = 0L
-        if (root.isDirectory) Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
+        if (Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) Files.walkFileTree(f.toPath(), object : SimpleFileVisitor<Path>() {
             override fun visitFile(file: Path, attrs: BasicFileAttributes) = FileVisitResult.CONTINUE.also { sum += attrs.size() }
             override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
         })
@@ -300,6 +345,18 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
         }
     }
 
+    /** Removes only the chosen [parts]. Everything that runs must have been closed. [onDone] hears whether all of it is gone. */
+    fun remove(parts: Set<Part>, onDone: (Boolean) -> Unit) {
+        if (Part.LINUX in parts) { removeAll(); return }
+        _setup.value = Setup.Working("Removing", null)
+        scope.launch(Dispatchers.IO) {
+            delay(CLOSING_MS) // Claude may still be saving; a chat is stopped for good after 4 seconds.
+            val ok = runCatching { parts.flatMap(::filesOf) }.getOrNull()?.map { runCatching { delete(it) }.isSuccess }?.all { it } ?: false
+            _setup.value = current()
+            withContext(Dispatchers.Main) { onDone(ok) }
+        }
+    }
+
     /** Removes a project's files and its chats. */
     fun deleteProject(name: String) {
         delete(File(projects, name))
@@ -308,7 +365,7 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
 
     /** Deletes a folder without ever following a link out of it. */
     fun delete(dir: File) {
-        if (!Files.exists(dir.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+        if (!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) return
         Files.walkFileTree(dir.toPath(), object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(d: Path, attrs: BasicFileAttributes): FileVisitResult {
                 d.toFile().run { setReadable(true); setWritable(true); setExecutable(true) }
@@ -337,6 +394,7 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
         private const val UBUNTU = "24.04.5"
         private const val SUM_ARM64 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
         private const val SUM_AMD64 = "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
+        private const val CLOSING_MS = 4500L
         private const val NEEDED_BYTES = 2_000_000_000L
 
         const val MANAGED_SETTINGS = "{\n  \"disableRemoteControl\": true,\n  \"enableArtifact\": false\n}\n"

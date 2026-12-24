@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FormatSize
@@ -60,6 +59,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.agentdock.app.app
 import com.agentdock.app.data.Settings
 import com.agentdock.app.data.Update
+import com.agentdock.app.linux.Part
 import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,6 +78,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     val black by s.pureBlack.collectAsState()
     val dynamic by s.dynamicColor.collectAsState()
     val seed by s.seedColor.collectAsState()
+    val chatTextSize by s.chatTextSize.collectAsState()
     val textSize by s.textSize.collectAsState()
     val keepOn by s.keepOn.collectAsState()
     val lock by s.lock.collectAsState()
@@ -91,20 +92,24 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         batteryFree = isBatteryFree(ctx)
         onPauseOrDispose {}
     }
-    var used by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(Unit) { used = withContext(Dispatchers.IO) { app.linux.sizeOnDisk() } }
+    var used by remember { mutableStateOf<Map<Part, Long>?>(null) }
+    LaunchedEffect(Unit) { used = withContext(Dispatchers.IO) { app.linux.storage() } }
     val askFiles = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         s.setPhoneFiles(app.hasPhoneFiles())
         if (!app.hasPhoneFiles()) Toast.makeText(ctx, "Android didn't allow it, so this stays off", Toast.LENGTH_LONG).show()
     }
     val wallpaper = dynamic && Build.VERSION.SDK_INT >= 31
 
+    val scroll = rememberScrollState()
+    var storage by remember { mutableStateOf(false) }
+    if (storage) { StorageScreen(used, onBack = { storage = false }, onRemoving = onBack); return }
+
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         })
     }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Group("Privacy") {
                 item(Icons.Outlined.CloudOff, "Chats stay on this phone",
                     "Remote Control and Artifacts are off, so chats don't appear in your Claude account", trailing = {}) { dialog = "privacy" }
@@ -118,8 +123,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                     if (!on) s.setPhoneFiles(false) else dialog = "files"
                 }
             }
+            Group("Chat") {
+                slider(Icons.Outlined.FormatSize, "Chat text size", "$chatTextSize", chatTextSize, Settings.CHAT_TEXT_SIZES, 1, below = {
+                    ChatText { Text("Messages will look like this", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 54.dp, bottom = 12.dp)) }
+                }) { s.setChatTextSize(it) }
+            }
             Group("Terminal") {
-                slider(Icons.Outlined.FormatSize, "Text size", "$textSize (or pinch in the terminal)", textSize, Settings.TEXT_SIZES, 1) { s.setTextSize(it) }
+                slider(Icons.Outlined.FormatSize, "Terminal text size", "$textSize (or pinch in the terminal)", textSize, Settings.TEXT_SIZES, 1) { s.setTextSize(it) }
                 toggle(Icons.Outlined.LightMode, "Keep screen on", "While a terminal is showing", keepOn) { s.setKeepOn(it) }
                 item(Icons.Outlined.BatteryChargingFull, "Battery use",
                     if (batteryFree) "Unrestricted: Claude keeps working in the background" else "Tap to allow, or the phone may stop Claude in the background",
@@ -131,9 +141,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             Group("Claude Code") {
                 item(Icons.AutoMirrored.Outlined.Login, "Sign in", "Sign in to Claude, or switch to another account") { onOpen(app.sessions.login()) }
                 item(Icons.Outlined.SystemUpdate, "Update Claude Code", "Gets the newest version from Anthropic") { onOpen(app.sessions.update()) }
-                item(Icons.Outlined.Storage, "Storage used", "Linux, Claude Code and your projects",
-                    trailing = { Text(used?.let { Formatter.formatShortFileSize(ctx, it) } ?: "Counting") }) {}
-                item(Icons.Outlined.DeleteForever, "Remove everything", "Deletes Linux, Claude Code, your sign-in, chats and projects") { dialog = "remove" }
+                item(Icons.Outlined.Storage, "Storage", "See what the files are for and choose what to remove",
+                    value = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) } ?: "Counting") { storage = true }
             }
             Group("Appearance") {
                 item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
@@ -185,16 +194,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                     dialog = ""
                     askFiles.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
                 }) { Text("Allow") }
-            },
-            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } },
-        )
-        "remove" -> AlertDialog(
-            onDismissRequest = { dialog = "" }, title = { Text("Remove everything?") },
-            text = { Text("Your chats and projects exist only on this phone and can't be brought back.") },
-            confirmButton = {
-                TextButton(onClick = { dialog = ""; app.chats.closeAll(); app.chat = null; app.inProjects = false; app.sessions.closeAll(); app.linux.removeAll(); onBack() }) {
-                    Text("Remove", color = MaterialTheme.colorScheme.error)
-                }
             },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } },
         )

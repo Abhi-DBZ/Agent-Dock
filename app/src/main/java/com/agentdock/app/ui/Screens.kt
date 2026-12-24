@@ -106,7 +106,8 @@ fun AppScreen() {
         }
         setup is Setup.Ready && app.inProjects ->
             ProjectsScreen(onChat = { app.chat = it }, onOpen = { app.terminal = it }, onBack = { app.inProjects = false })
-        setup is Setup.Ready -> LaunchedEffect(Unit) { app.chat = app.chats.quick() }
+        // Read again: a removal may have begun since this was drawn.
+        setup is Setup.Ready -> LaunchedEffect(Unit) { if (app.linux.setup.value is Setup.Ready) app.chat = app.chats.quick() }
         else -> SetupScreen(setup, onOpen = { app.terminal = it })
     }
 

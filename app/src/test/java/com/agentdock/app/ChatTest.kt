@@ -183,4 +183,21 @@ class ChatTest {
         assertEquals(setOf(Markdown.Style.BOLD, Markdown.Style.ITALIC), s.first { it.text == "both" }.styles)
         assertEquals(listOf("https://x.com/a", "https://y.com/b"), s.mapNotNull { it.url })
     }
+
+    @Test fun readsUsageAndKeepsItWhenALaterLookFails() {
+        fun answer(id: String, rest: String) = json("{'type':'control_response','response':{'request_id':'$id',$rest}}")
+        val log = ChatLog()
+        assertNull(log.snapshot().limits)
+        log.askUsage("a")
+        log.accept(answer("a", "'subtype':'success','response':{'rate_limits_available':true,'rate_limits':{'limits':[{'kind':'session','group':'session','percent':9,'resets_at':'2026-12-24T18:10:00+00:00'}]}}"))
+        val limit = log.snapshot().limits!!.single()
+        assertEquals("5-hour limit", limit.name)
+        assertEquals(9, log.snapshot().used)
+        assertEquals(1_798_135_800_000L, limit.resets)
+        log.askUsage("b")
+        log.accept(answer("b", "'subtype':'error','error':'x'"))
+        assertEquals(listOf(limit), log.snapshot().limits)
+        val none = ChatLog().apply { askUsage("c"); accept(answer("c", "'subtype':'success','response':{'rate_limits':null}")) }
+        assertEquals(emptyList<Any>(), none.snapshot().limits)
+    }
 }

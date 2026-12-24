@@ -63,7 +63,8 @@ class GroupScope {
     }
 
     /** A row with a label and a slider underneath (whole numbers from [range], [step] apart). */
-    fun slider(icon: ImageVector, title: String, hint: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) {
+    fun slider(icon: ImageVector, title: String, hint: String, value: Int, range: IntRange, step: Int,
+               below: (@Composable () -> Unit)? = null, onChange: (Int) -> Unit) {
         rows += { shape ->
             val cs = MaterialTheme.colorScheme
             Surface(shape = shape, color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
@@ -83,6 +84,7 @@ class GroupScope {
                         steps = (range.last - range.first) / step - 1,
                         modifier = Modifier.padding(start = 54.dp),
                     )
+                    below?.invoke()
                 }
             }
         }
@@ -107,7 +109,7 @@ fun Group(title: String, build: GroupScope.() -> Unit) {
 }
 
 @Composable
-private fun RowIcon(icon: ImageVector) {
+internal fun RowIcon(icon: ImageVector) {
     val cs = MaterialTheme.colorScheme
     Box(Modifier.size(40.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))

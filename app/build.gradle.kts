@@ -20,8 +20,8 @@ android {
         // Must stay 28: from 29 on, Android refuses to run programs the app downloaded
         // (Linux, Claude Code). Same reason Termux stays on 28. Sideload only, not Play Store.
         targetSdk = 28
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
 
     signingConfigs {
