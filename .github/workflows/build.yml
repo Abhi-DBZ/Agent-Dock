@@ -1,9 +1,9 @@
 name: Build and release
 
-# Every push is tested and built. A push with a new versionName is also released, which the app then offers as an update.
+# Every push is tested and built. A push to main with a new versionName is also released, which the app then offers as an update.
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
