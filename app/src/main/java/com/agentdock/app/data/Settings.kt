@@ -18,6 +18,10 @@ class Settings(context: Context) {
     private val _pureBlack = bool("pureBlack", false)
     private val _dynamicColor = bool("dynamicColor", true)
     private val _seedColor = int("seedColor", DEFAULT_SEED)
+    private val _direction = int("direction", PORTRAIT)
+    /** Which way round the app is held: [PORTRAIT], [LANDSCAPE] or [TURNS]. */
+    val direction: StateFlow<Int> = _direction
+    fun setDirection(v: Int) { _direction.value = v; put("direction", v) }
     val themeMode: StateFlow<Int> = _themeMode
     val pureBlack: StateFlow<Boolean> = _pureBlack
     val dynamicColor: StateFlow<Boolean> = _dynamicColor
@@ -69,6 +73,10 @@ class Settings(context: Context) {
     companion object {
         /** Teal, matches the icon. */
         const val DEFAULT_SEED = 0xFF00897B.toInt()
+        const val PORTRAIT = 0
+        const val LANDSCAPE = 1
+        /** Turns with the phone. */
+        const val TURNS = 2
         const val MODE_SYSTEM = 0
         const val MODE_LIGHT = 1
         const val MODE_DARK = 2

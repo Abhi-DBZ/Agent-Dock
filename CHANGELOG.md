@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5
+
+- The message box is tidier: the way of working, the model and the effort sit side by side under it, and none is cut off
+- Settings > Appearance > Screen direction: Portrait, Landscape or Turn with phone. The app now stays in portrait unless you change it
+
 ## v0.4
 
 **Choose what to remove**

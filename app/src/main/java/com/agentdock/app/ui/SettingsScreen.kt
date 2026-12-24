@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.automirrored.outlined.Login
@@ -75,6 +76,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     val app = ctx.app
     val s = app.settings
     val mode by s.themeMode.collectAsState()
+    val direction by s.direction.collectAsState()
     val black by s.pureBlack.collectAsState()
     val dynamic by s.dynamicColor.collectAsState()
     val seed by s.seedColor.collectAsState()
@@ -148,6 +150,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
                     Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
                 }) { dialog = "theme" }
+                item(Icons.Outlined.ScreenRotation, "Screen direction", null, value = when (direction) {
+                    Settings.LANDSCAPE -> "Landscape"; Settings.TURNS -> "Turn with phone"; else -> "Portrait"
+                }) { dialog = "direction" }
                 item(Icons.Outlined.Palette, "Colour", if (wallpaper) "From your wallpaper" else colourName(seed),
                     trailing = { ColourDot(if (wallpaper) MaterialTheme.colorScheme.primary else Color(seed)); Chevron() }) { dialog = "colour" }
                 toggle(Icons.Outlined.Contrast, "Pure black dark theme", "True black backgrounds for AMOLED screens", black) { s.setPureBlack(it) }
@@ -169,6 +174,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     when (dialog) {
         "theme" -> ChoiceDialog("Theme", listOf(Settings.MODE_SYSTEM to "Follow system", Settings.MODE_LIGHT to "Light", Settings.MODE_DARK to "Dark"),
             selected = mode, onDismiss = { dialog = "" }) { s.setThemeMode(it); dialog = "" }
+        "direction" -> ChoiceDialog("Screen direction", listOf(Settings.PORTRAIT to "Portrait", Settings.LANDSCAPE to "Landscape", Settings.TURNS to "Turn with phone"),
+            selected = direction, onDismiss = { dialog = "" }) { dialog = ""; s.setDirection(it) }
         "colour" -> AlertDialog(
             onDismissRequest = { dialog = "" }, title = { Text("Colour") },
             text = {

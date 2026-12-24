@@ -346,11 +346,18 @@ class ScreensTest {
 
     @Test fun picksHowHardClaudeThinks() {
         shows("Just start typing"); shows("Effort")
-        rule.onNodeWithText("Effort").performScrollTo().performClick()
+        rule.onNodeWithText("Effort").performClick()
         shows("How hard should Claude think?"); shows("Thinks the most"); picture("19-effort")
         rule.onNodeWithText("Extra high").performClick()
         rule.waitUntil(5_000) { app.chat!!.state.value.effort == "xhigh" }
-        shows("Extra high"); picture("20-effort-set")
+        shows("Extra high")
+        app.chat!!.setMode("acceptEdits")
+        shows("Accept edits"); picture("20-effort-set")
+        // Side by side, equally wide and inside the screen, however long the words are.
+        val parts = listOf("Accept edits", "Default", "Extra high").map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        val width = rule.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().size.width
+        parts.zipWithNext { a, b -> assertTrue(a.right <= b.left && a.top == b.top && Math.abs(a.width - b.width) < 3) }
+        assertTrue(parts.last().right < width)
         assertEquals("the next chat starts with it", "xhigh", app.settings.chatEffort)
     }
 
@@ -381,5 +388,21 @@ class ScreensTest {
         rule.waitUntil(5_000) { app.chats.done.value.isEmpty() }
         rule.runOnUiThread { app.chats.close(app.chat!!.project) }
         assertTrue("closing is not finishing", app.chats.done.value.isEmpty())
+    }
+
+    @Test fun staysInPortraitUnlessChanged() {
+        shows("Just start typing")
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, rule.activity.requestedOrientation)
+        rule.runOnUiThread { app.inSettings = true }
+        shows("Screen direction")
+        rule.onNodeWithText("Screen direction").performScrollTo().performClick()
+        shows("Turn with phone"); picture("25-direction")
+        rule.onNodeWithText("Turn with phone").performClick()
+        rule.waitForIdle()
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, rule.activity.requestedOrientation)
+        assertEquals(com.agentdock.app.data.Settings.TURNS, com.agentdock.app.data.Settings(app).direction.value)
+        rule.runOnUiThread { app.settings.setDirection(com.agentdock.app.data.Settings.LANDSCAPE) }
+        rule.waitForIdle()
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, rule.activity.requestedOrientation)
     }
 }

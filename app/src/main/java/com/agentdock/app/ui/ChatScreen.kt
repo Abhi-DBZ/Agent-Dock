@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,7 +40,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -58,9 +58,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
@@ -93,9 +94,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -104,6 +107,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -133,6 +137,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.agentdock.app.app
 import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Chat
@@ -607,8 +612,8 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
             }
         }
         Surface(shape = RoundedCornerShape(26.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
-                if (photos.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = if (photos.isEmpty()) 6.dp else 12.dp, bottom = 4.dp)) {
+                if (photos.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
                     photos.forEach { p ->
                         Box {
                             Image(p.preview.asImageBitmap(), "Picture to send", Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
@@ -617,17 +622,13 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         }
                     }
                 }
-                ChatText { BasicTextField(
-                    field, Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 24.dp, max = 160.dp).focusRequester(typing).contentReceiver(pasted),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    decorator = { inner ->
-                        Box { if (text.isEmpty()) Text("Message Claude", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant); inner() }
-                    },
-                ) }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The buttons stay at the bottom while a long message grows upwards.
+                Row(verticalAlignment = Alignment.Bottom) {
                     Box {
-                        IconButton(onClick = { copied = clipboardHasImage(ctx); adding = true }) { Icon(Icons.Outlined.AddPhotoAlternate, "Add pictures", tint = cs.onSurfaceVariant) }
+                        FilledTonalIconButton(onClick = { copied = clipboardHasImage(ctx); adding = true },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
+                            Icon(Icons.Outlined.Add, "Add pictures")
+                        }
                         DropdownMenu(adding, { adding = false }) {
                             DropdownMenuItem({ Text("Choose photos") }, { adding = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                 leadingIcon = { Icon(Icons.Outlined.Image, null) })
@@ -635,19 +636,48 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                                 leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) })
                         }
                     }
-                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-                        Pill(Words.mode(state.mode), Icons.Outlined.Shield, onMode)
-                        val model = state.models.firstOrNull { it.value == state.model }?.name ?: "Default"
-                        Box(Modifier.widthIn(max = 130.dp)) { Pill(model.substringBefore(" ("), null, onModel) }
-                        if (efforts(state).isNotEmpty()) Pill(if (state.effort == "default") "Effort" else Words.effort(state.effort), Icons.Outlined.Speed, onEffort)
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                        ChatText {
+                            BasicTextField(
+                                field, Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 160.dp).focusRequester(typing).contentReceiver(pasted),
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                decorator = { inner ->
+                                    Box { if (text.isEmpty()) Text("Message Claude", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant); inner() }
+                                },
+                            )
+                        }
                     }
                     if (state.busy && !ready) FilledIconButton(onClick = onStop) { Icon(Icons.Outlined.Stop, "Stop") }
                     else FilledIconButton(onClick = { val p = photos; field.clearText(); photos = emptyList(); onSend(text, p) }, enabled = ready) {
                         Icon(Icons.Outlined.ArrowUpward, "Send")
                     }
                 }
+                HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
+                Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val model = state.models.firstOrNull { it.value == state.model }?.name ?: "Default"
+                    Setting(Icons.Outlined.Shield, Words.mode(state.mode), onMode)
+                    VerticalDivider(Modifier.height(18.dp), color = cs.outlineVariant)
+                    Setting(Icons.Outlined.AutoAwesome, model.substringBefore(" ("), onModel)
+                    if (efforts(state).isNotEmpty()) {
+                        VerticalDivider(Modifier.height(18.dp), color = cs.outlineVariant)
+                        Setting(Icons.Outlined.Speed, if (state.effort == "default") "Effort" else Words.effort(state.effort), onEffort)
+                    }
+                }
             }
         }
+    }
+}
+
+/** One of the equal parts under the message box: what is set now, tap to change it. */
+@Composable
+private fun RowScope.Setting(icon: ImageVector, text: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp),
+        Arrangement.Center, Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp))
     }
 }
 

@@ -2,6 +2,7 @@ package com.agentdock.app
 
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.agentdock.app.data.Settings
 import com.agentdock.app.ui.AgentTheme
 import com.agentdock.app.ui.AppScreen
 import com.agentdock.app.ui.LockScreen
@@ -37,6 +39,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         locked.value = app.settings.lock.value
+        lifecycleScope.launch {
+            app.settings.direction.collect {
+                requestedOrientation = when (it) {
+                    Settings.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    Settings.TURNS -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+        }
         setContent {
             AgentTheme(app.settings) {
                 Surface(Modifier.fillMaxSize()) {
