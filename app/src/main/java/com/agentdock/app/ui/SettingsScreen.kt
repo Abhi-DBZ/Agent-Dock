@@ -145,7 +145,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             }
             Group("Claude") {
                 item(Icons.AutoMirrored.Outlined.Login, "Sign in", "Or switch to another account") { onOpen(app.sessions.login()) }
-                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Work on your repositories, private ones too" else null, value = login ?: "Connect") { dialog = "github" }
+                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Public and private repositories" else null, value = login ?: "Connect") { dialog = "github" }
                 if (login != null) toggle(Icons.Outlined.SmartToy, "Claude can use GitHub", "Read, change and push all repositories your token covers", forClaude) { app.github.setForClaude(it) }
                 item(Icons.Outlined.Schedule, "Scheduled tasks", null) { app.page = AgentApp.Page.Tasks }
                 item(Icons.Outlined.SystemUpdate, "Update Claude Code", null) { onOpen(app.sessions.update()) }
@@ -156,7 +156,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                         Toast.makeText(ctx, "Set a screen lock on the phone first", Toast.LENGTH_LONG).show()
                     else s.setLock(on)
                 }
-                toggle(Icons.Outlined.FolderOpen, "Phone files", "Claude can read and change your photos and downloads", phoneFiles) { on ->
+                toggle(Icons.Outlined.FolderOpen, "Phone files", "Let Claude use photos and downloads", phoneFiles) { on ->
                     if (!on) s.setPhoneFiles(false) else dialog = "files"
                 }
                 item(Icons.Outlined.CloudOff, "Chats stay on this phone", null) { dialog = "privacy" }

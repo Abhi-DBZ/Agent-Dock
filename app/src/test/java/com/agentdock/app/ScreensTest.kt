@@ -264,7 +264,7 @@ class ScreensTest {
         rule.runOnUiThread { app.inSettings = true }
         shows("Pitch black"); picture("12-settings-black")
         shows("Colour"); rule.onNodeWithText("Colour").performScrollTo().performClick()
-        shows("Monochrome"); picture("13-colours")
+        rule.waitForIdle(); rule.onNodeWithContentDescription("Monochrome").assertExists(); picture("13-colours")
     }
 
     @Test fun reopensAPastChat() {

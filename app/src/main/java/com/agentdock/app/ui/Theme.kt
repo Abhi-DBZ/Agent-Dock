@@ -76,8 +76,8 @@ private fun ColorScheme.pureBlack(): ColorScheme {
     fun Color.dim(keep: Float) = lerp(Color.Black, this, keep)
     return copy(
         background = Color.Black, surface = Color.Black, surfaceDim = Color.Black, surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = surfaceContainerLow.dim(0.4f), surfaceContainer = surfaceContainer.dim(0.5f),
-        surfaceContainerHigh = surfaceContainerHigh.dim(0.55f), surfaceContainerHighest = surfaceContainerHighest.dim(0.7f), surfaceBright = surfaceBright.dim(0.75f),
+        surfaceContainerLow = surfaceContainerLow.dim(0.58f), surfaceContainer = surfaceContainer.dim(0.6f),
+        surfaceContainerHigh = surfaceContainerHigh.dim(0.62f), surfaceContainerHighest = surfaceContainerHighest.dim(0.7f), surfaceBright = surfaceBright.dim(0.75f),
         primaryContainer = primaryContainer.dim(0.7f), secondaryContainer = secondaryContainer.dim(0.75f), outlineVariant = outlineVariant.dim(0.7f),
     )
 }
