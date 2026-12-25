@@ -53,10 +53,24 @@ jobs:
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
           echo "Version $VERSION, release: $RELEASE"
 
+      # The screen tests download a copy of Android the first time.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-
+
       - name: Test and build
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease --stacktrace
+          build() { ./gradlew :app:testDebugUnitTest :app:assembleRelease --stacktrace; }
+          # Tried again only when that download failed, never for a failed test.
+          for wait in 20 60; do
+            if build; then exit 0; fi
+            grep -rqs "Failed to fetch maven artifact" app/build/test-results || exit 1
+            sleep $wait
+          done
+          build
 
       - uses: actions/upload-artifact@v4
         with:
