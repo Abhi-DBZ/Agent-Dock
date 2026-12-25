@@ -27,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,8 +46,8 @@ class AgentApp : Application() {
     val chats by lazy {
         Chats(linux, settings, scope,
             onWaiting = { chat, finished -> if (!visible) Notices.attention(this, chat, finished) },
-            onBusy = { scope.launch { keepAlive(); updateIfDone(); ChatsWidget.refresh(this@AgentApp) } },
-            onScreen = { chat }, onAnswered = { Notices.clear(this, it.id) })
+            onBusy = { scope.launch { keepAlive(); updateIfDone(); ChatsWidget.refresh(this@AgentApp); Shortcuts.refresh(this@AgentApp) } },
+            onScreen = { chat }, onAnswered = { Notices.clear(this, it.id) }, onPushed = { c -> watchBuild { github.repos(c.project) } })
     }
 
     val schedules by lazy { Schedules(this) }
@@ -69,6 +70,21 @@ class AgentApp : Application() {
 
     /** Starts an update that was waiting for Claude; Android only shows its installer while the app is on screen. */
     fun updateIfDone() { updates.whenDone.value?.let { if (visible && !busy()) updates.install(it) } }
+
+    private val watching = MutableStateFlow(0)
+
+    /** Something was pushed: says so when GitHub has finished building it. [repos] gives the folders, as seen in Linux. */
+    fun watchBuild(repos: () -> List<String>) {
+        val since = System.currentTimeMillis()
+        scope.launch(Dispatchers.IO) {
+            for (cwd in runCatching(repos).getOrDefault(emptyList()).take(3)) launch {
+                watching.update { it + 1 }
+                try { github.await(cwd, since)?.let { Notices.build(this@AgentApp, it) } }
+                catch (e: java.io.IOException) { /* Nothing to tell: the push itself has said what went wrong. */ }
+                finally { watching.update { it - 1 } }
+            }
+        }
+    }
 
     fun runTask(t: Task) {
         if (linux.setup.value !is Setup.Ready) return
@@ -119,12 +135,13 @@ class AgentApp : Application() {
         linux.watchLinks { pendingLink.value = it }
         scope.launch(Dispatchers.IO) { schedules.arm() }
         scope.launch { linux.setup.map { it is Setup.Working }.distinctUntilChanged().collect { keepAlive() } }
+        scope.launch { watching.map { it > 0 }.distinctUntilChanged().collect { keepAlive() } }
         scope.launch { backup.state.map { it is Backup.State.Working }.distinctUntilChanged().collect { keepAlive() } }
     }
 
     private fun keepAlive() {
         val running = sessions.open.value.count { !it.ended.value } + chats.working()
-        if (running > 0 || linux.setup.value is Setup.Working || backup.state.value is Backup.State.Working) KeepAliveService.start(this, running) else KeepAliveService.stop(this)
+        if (running > 0 || watching.value > 0 || linux.setup.value is Setup.Working || backup.state.value is Backup.State.Working) KeepAliveService.start(this, running, watching.value > 0) else KeepAliveService.stop(this)
     }
 
     fun hasPhoneFiles() = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED

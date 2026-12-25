@@ -5,6 +5,12 @@ import org.json.JSONObject
 /** A changed line: '+' added, '-' removed, ' ' unchanged around it. */
 class DiffLine(val sign: Char, val text: String)
 
+/** What was done to one file. [whole]: written from start to end, so all of it counts as new. */
+class FileChange(val path: String, val lines: List<DiffLine>, val whole: Boolean = false) {
+    val added = lines.count { it.sign == '+' }
+    val removed = lines.count { it.sign == '-' }
+}
+
 /** Says in plain words what Claude does, and picks out the part worth looking at. */
 object Words {
     private fun file(input: JSONObject): String =
@@ -78,6 +84,32 @@ object Words {
         "MultiEdit" -> input.optJSONArray("edits")?.objects().orEmpty().flatMap { change(it.str("old_string"), it.str("new_string")) }
         "NotebookEdit" -> input.str("new_source").split('\n').map { DiffLine('+', it) }
         else -> emptyList()
+    }
+
+    private val EDITS = setOf("Write", "Edit", "MultiEdit", "NotebookEdit")
+    private val GAP = DiffLine(' ', "\u2026")
+
+    /** All changes Claude made to files with its own tools, by file. */
+    fun changes(items: List<Item>): List<FileChange> = items.filterIsInstance<ToolItem>().filter { it.name in EDITS && it.result != null && !it.failed }
+        .groupBy { t -> t.input.str("file_path").ifEmpty { t.input.str("notebook_path") } }.filterKeys { it.isNotEmpty() }
+        .map { (path, all) -> FileChange(path, all.map { diff(it.name, it.input) }.reduce { a, b -> a + GAP + b }, all.any { it.name == "Write" }) }
+
+    /** Reads the output of "git diff". */
+    fun gitChanges(text: String): List<FileChange> {
+        val out = ArrayList<FileChange>()
+        var path = ""
+        var inside = false
+        var lines = ArrayList<DiffLine>()
+        fun name(raw: String) = raw.trimEnd('\t').trim('"').drop(2)
+        fun flush() { if (path.isNotEmpty()) out += FileChange(path, lines); path = ""; lines = ArrayList(); inside = false }
+        for (l in text.split('\n')) when {
+            l.startsWith("diff --git ") -> { flush(); path = l.substringAfterLast(" b/").trim('"') }
+            l.startsWith("@@") -> { if (inside) lines += GAP; inside = true }
+            !inside -> if ((l.startsWith("--- ") || l.startsWith("+++ ")) && l.drop(4) != "/dev/null") path = name(l.drop(4))
+            l.isNotEmpty() && l[0] in "+- " -> lines += DiffLine(l[0], l.drop(1))
+        }
+        flush()
+        return out
     }
 
     /** Keeps up to two unchanged lines on each side, so the change can be placed. */

@@ -16,6 +16,7 @@ import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Chat
 import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.Words
+import com.agentdock.app.data.GitHub
 
 /** Keeps Claude working while the app is in the background or the phone is locked. Runs only while something is open. */
 class KeepAliveService : Service() {
@@ -25,7 +26,7 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val n = intent?.getIntExtra(COUNT, 0) ?: 0
-        startForeground(ID, Notices.running(this, n))
+        startForeground(ID, Notices.running(this, n, intent?.getBooleanExtra(BUILD, false) == true))
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AgentDock:session")
                 .apply { setReferenceCounted(false); acquire(MAX_HOLD_MS) }
@@ -42,11 +43,12 @@ class KeepAliveService : Service() {
     companion object {
         private const val ID = 1
         private const val COUNT = "count"
+        private const val BUILD = "build"
         /** Safety cap: the wake lock lets go after 6 hours even if a session was forgotten. */
         private const val MAX_HOLD_MS = 6 * 60 * 60 * 1000L
 
-        fun start(ctx: Context, sessions: Int) {
-            runCatching { ctx.startForegroundService(Intent(ctx, KeepAliveService::class.java).putExtra(COUNT, sessions)) }
+        fun start(ctx: Context, sessions: Int, build: Boolean = false) {
+            runCatching { ctx.startForegroundService(Intent(ctx, KeepAliveService::class.java).putExtra(COUNT, sessions).putExtra(BUILD, build)) }
         }
 
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, KeepAliveService::class.java)) }
@@ -57,6 +59,8 @@ object Notices {
     private const val RUNNING = "running"
     private const val ATTENTION = "attention"
     private const val ATTENTION_ID = 2
+    private const val BUILDS = "builds"
+    private const val BUILD_ID = 3
 
     private fun manager(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
 
@@ -65,7 +69,7 @@ object Notices {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun running(ctx: Context, sessions: Int): Notification {
+    fun running(ctx: Context, sessions: Int, build: Boolean = false): Notification {
         manager(ctx).createNotificationChannel(
             NotificationChannel(RUNNING, "Running", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while a session is open"
@@ -74,7 +78,7 @@ object Notices {
         )
         return Notification.Builder(ctx, RUNNING)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (sessions == 0) "Setting up" else if (sessions == 1) "Claude is working" else "Claude is working in $sessions places")
+            .setContentTitle(if (sessions == 0) (if (build) "Waiting for GitHub's build" else "Setting up") else if (sessions == 1) "Claude is working" else "Claude is working in $sessions places")
             .setContentText("AgentDock keeps running in the background")
             .setOngoing(true)
             .setContentIntent(open(ctx))
@@ -117,6 +121,18 @@ object Notices {
             }
         }
         manager(ctx).notify(chat.id, ATTENTION_ID, b.build())
+    }
+
+    /** GitHub has finished building something that was pushed from here. Tapping it opens the build's page. */
+    fun build(ctx: Context, o: GitHub.Outcome) {
+        manager(ctx).createNotificationChannel(NotificationChannel(BUILDS, "GitHub builds", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "When a build is done after a push"
+        })
+        val page = if (o.url.startsWith("https://github.com/")) PendingIntent.getActivity(ctx, 0, Intent(Intent.ACTION_VIEW, Uri.parse(o.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS) else open(ctx)
+        manager(ctx).notify(o.repo, BUILD_ID, Notification.Builder(ctx, BUILDS).setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(when (o.state) { "success" -> "Build passed"; "cancelled" -> "Build was cancelled"; else -> "Build failed" })
+            .setContentText(if (ctx.app.settings.lock.value) "Tap for details" else "${o.repo}, branch ${o.branch}. Tap for details")
+            .setAutoCancel(true).setContentIntent(page).build())
     }
 
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8
+
+- Speak instead of typing: the microphone in the message box uses your phone's own voice typing
+- A notification tells you when GitHub's build passed or failed, after you push or Claude does
+- What changed: see every changed file in a chat, with added lines in green and removed ones in red. In projects that use git, also everything that isn't committed yet
+- Move a chat into a project, new or existing, together with its files
+- Save or share a chat as a PDF or plain text
+- Hold the app's icon for a new chat or your latest ones
+
 ## v0.7
 
 - New versions show up when you open the app. Before, it looked only every six hours, and said nothing when GitHub refused to answer

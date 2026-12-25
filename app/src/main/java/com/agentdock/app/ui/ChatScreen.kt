@@ -2,10 +2,12 @@ package com.agentdock.app.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -85,9 +87,13 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Difference
+import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
@@ -157,6 +163,7 @@ import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Choice
 import com.agentdock.app.chat.DiffLine
+import com.agentdock.app.chat.FileChange
 import com.agentdock.app.chat.Doing
 import com.agentdock.app.chat.Item
 import com.agentdock.app.chat.NoticeItem
@@ -198,6 +205,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     var title by remember { mutableStateOf<String?>(null) }
     var renames by remember { mutableStateOf(0) }
     LaunchedEffect(chat, state.busy, renames) { title = withContext(Dispatchers.IO) { app.chats.title(chat) } }
+    val files = remember(chat) { { path: String -> app.linux.file(chat.where(path), chat.project) } }
     var held by remember { mutableStateOf<Item?>(null) }
     var insert by remember { mutableStateOf<String?>(null) }
     /** What is looked for in this chat; null when the search is closed. */
@@ -216,9 +224,11 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     // The list is drawn from the bottom up, so index 0 is the newest message.
     val newest = state.items.size
     LaunchedEffect(newest) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
+    /** Files Claude changed for the newest message, once it is done. */
+    val turn = remember(state.items, state.busy) { if (state.busy) emptyList() else Words.changes(state.items.takeLastWhile { it !is UserItem }) }
     LaunchedEffect(hits, at) {
         val i = state.items.asReversed().indexOfFirst { it.key == hits.getOrNull(at) }
-        if (i >= 0) list.scrollToItem(i + if (state.busy && state.asks.isEmpty()) 1 else 0)
+        if (i >= 0) list.scrollToItem(i + if (state.busy && state.asks.isEmpty() || turn.isNotEmpty()) 1 else 0)
     }
     val scrolledUp by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
 
@@ -233,12 +243,13 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             FindBar(q, at, hits.size, onChange = { find = it; at = 0 }, onMove = { at = (at + it).mod(maxOf(1, hits.size)) }, onClose = { find = null })
         } ?: ChatTop(name, if (quick || !named) null else chat.project, state, onRename = if (named) ({ sheet = "rename" }) else null, onBack, onMenu, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
-            onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) })
-        val files = remember(chat) { { path: String -> app.linux.file(path, chat.project) } }
+            onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
+            onChanges = { sheet = "changes" }, onSave = if (named) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null)
         CompositionLocalProvider(LocalFile provides files) { Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.take(5), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onAsk = { chat.send(it, emptyList()) }, onOpen = { onSwitch(app.chats.past(it.project, it.id)) })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state) }
+                if (turn.isNotEmpty()) item("changed") { Changed(turn) { sheet = "changes" } }
                 items(state.items.asReversed(), key = { it.key }) { item ->
                     Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier) {
                         Message(item, onSignIn = { onTerminal(app.sessions.login()) }, onHold = { held = item }, onCancel = { chat.cancel(it) })
@@ -260,6 +271,9 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     held?.let { item -> MessageSheet(item, onDismiss = { held = null }) { insert = it; typing.requestFocus(); keyboard?.show() } }
     when (sheet) {
         "files" -> FilesSheet(chat) { sheet = "" }
+        "changes" -> ChangesSheet(chat.project, state.items) { sheet = "" }
+        "save" -> SaveChatDialog(name, state.items, files) { sheet = "" }
+        "move" -> MoveDialog(chat.project, name, onDismiss = { sheet = "" }) { to -> sheet = ""; onSwitch(app.chats.past(to, chat.id)) }
         "prompts" -> PromptsSheet(chat.draft, onDismiss = { sheet = "" }) { sheet = ""; insert = it }
         "mode" -> PickSheet("How should Claude work?", listOf(
             Choice("default", "Ask first", "Claude asks before it changes files or runs commands"),
@@ -316,7 +330,7 @@ internal fun RenameDialog(name: String, onDismiss: () -> Unit, onSave: (String) 
 /** [project] is shown under the chat's name when it belongs to one. Tapping the name renames the chat. */
 @Composable
 private fun ChatTop(name: String, project: String?, state: ChatState, onRename: (() -> Unit)?, onBack: () -> Unit, onMenu: (() -> Unit)?, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit,
-                    onFind: (() -> Unit)?, onFiles: () -> Unit, onGitHub: () -> Unit) {
+                    onFind: (() -> Unit)?, onFiles: () -> Unit, onGitHub: () -> Unit, onChanges: () -> Unit, onSave: (() -> Unit)?, onMove: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -337,6 +351,9 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
                 if (onRename != null) DropdownMenuItem({ Text("Rename chat") }, { menu = false; onRename() }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                 if (onFind != null) DropdownMenuItem({ Text("Find in chat") }, { menu = false; onFind() }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
                 DropdownMenuItem({ Text("Files") }, { menu = false; onFiles() }, leadingIcon = { Icon(Icons.Outlined.Description, null) })
+                DropdownMenuItem({ Text("What changed") }, { menu = false; onChanges() }, leadingIcon = { Icon(Icons.Outlined.Difference, null) })
+                if (onSave != null) DropdownMenuItem({ Text("Save or share chat") }, { menu = false; onSave() }, leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) })
+                if (onMove != null) DropdownMenuItem({ Text("Move to a project") }, { menu = false; onMove() }, enabled = !state.busy, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) })
                 DropdownMenuItem({ Text("GitHub") }, { menu = false; onGitHub() }, leadingIcon = { Icon(Icons.Outlined.CloudUpload, null) })
                 DropdownMenuItem({ Text("Open terminal") }, { menu = false; onTerminal() }, leadingIcon = { Icon(Icons.Outlined.Terminal, null) })
             }
@@ -490,8 +507,12 @@ private fun Mono(text: String) = SelectionContainer {
         modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()))
 }
 
+/** Under the newest answer: how much was changed for it. */
 @Composable
-private fun DiffView(lines: List<DiffLine>) {
+private fun Changed(files: List<FileChange>, onClick: () -> Unit) = Row(Modifier.padding(vertical = 8.dp)) { Pill(total(files), Icons.Outlined.Difference, onClick) }
+
+@Composable
+internal fun DiffView(lines: List<DiffLine>) {
     val cs = MaterialTheme.colorScheme
     val green = Color(0xFF2E9E5B)
     Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainerHighest).verticalScroll(rememberScrollState())) {
@@ -751,6 +772,15 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
             }
         }
     }
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+        if (said.isNotEmpty()) field.setTextAndPlaceCursorAtEnd(if (field.text.isBlank()) said else "${field.text.trimEnd()} $said")
+    }
+    // The phone's own speech app listens and writes; this app never gets at the microphone.
+    fun speak() = runCatching {
+        speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "What should Claude do?"))
+    }.onFailure { Toast.makeText(ctx, "This phone has no voice typing. The Google app adds it.", Toast.LENGTH_LONG).show() }
     val ready = text.isNotBlank() || photos.isNotEmpty() || files.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
         if (text.startsWith("/") && ' ' !in text) {
@@ -814,6 +844,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                             )
                         }
                     }
+                    IconButton(onClick = { speak() }) { Icon(Icons.Outlined.Mic, "Speak", tint = cs.onSurfaceVariant) }
                     if (state.busy && !ready) FilledIconButton(onClick = onStop) { Icon(Icons.Outlined.Stop, "Stop") }
                     else FilledIconButton(onClick = {
                         val p = photos
@@ -899,7 +930,7 @@ private fun PastSheet(chats: List<PastChat>, current: String, onDismiss: () -> U
 
 @Composable
 internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true, pinned: Boolean = false, dense: Boolean = false, onClick: () -> Unit,
-                     onPin: (() -> Unit)? = null, onRename: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
+                     onPin: (() -> Unit)? = null, onRename: (() -> Unit)? = null, onMove: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val chats = LocalContext.current.app.chats
     val open by chats.open.collectAsState()
@@ -923,6 +954,7 @@ internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true,
             DropdownMenu(menu, { menu = false }) {
                 if (onPin != null) DropdownMenuItem({ Text(if (pinned) "Unpin" else "Pin to top") }, { menu = false; onPin() }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
                 if (onRename != null) DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
+                if (onMove != null) DropdownMenuItem({ Text("Move to a project") }, { menu = false; onMove() }, enabled = doing != Doing.WORKING && doing != Doing.WAITING, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) })
                 DropdownMenuItem({ Text("Delete chat") }, { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Outlined.Delete, null) })
             }
         }

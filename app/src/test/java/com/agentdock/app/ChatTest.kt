@@ -276,6 +276,39 @@ class ChatTest {
         assertTrue(g.secret("x/.env")); assertTrue(g.secret("key/id_rsa")); assertFalse(g.secret(".env.example")); assertFalse(g.secret("Main.kt"))
     }
 
+    @Test fun listsWhatChanged() {
+        fun edit(key: String, path: String, old: String, new: String, failed: Boolean = false) =
+            ToolItem(key, "Edit", JSONObject().put("file_path", path).put("old_string", old).put("new_string", new), "ok", failed)
+        val all = Words.changes(listOf(edit("1", "/a/x.kt", "one", "two"), edit("2", "/a/x.kt", "", "three\nfour"), edit("3", "/a/y.kt", "a", "b", failed = true),
+            ToolItem("4", "Write", JSONObject().put("file_path", "/a/z.txt").put("content", "hi\n"), "ok"), ToolItem("5", "Write", JSONObject().put("file_path", "/a/later.txt"))))
+        assertEquals(listOf("/a/x.kt 3 1 false", "/a/z.txt 1 0 true"), all.map { "${it.path} ${it.added} ${it.removed} ${it.whole}" })
+
+        val git = Words.gitChanges("diff --git a/app/a.kt b/app/a.kt\nindex 1..2 100644\n--- a/app/a.kt\n+++ b/app/a.kt\n@@ -1,2 +1,2 @@ fun x\n same\n-old\n+new\n--- not a header\n@@ -9 +9 @@\n-x\n\\ No newline at end of file\n+y\n" +
+            "diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-bye\ndiff --git a/p.png b/p.png\nBinary files a/p.png and b/p.png differ\n")
+        assertEquals(listOf("app/a.kt 2 3", "gone.txt 0 1", "p.png 0 0"), git.map { "${it.path} ${it.added} ${it.removed}" })
+        assertTrue(Words.gitChanges("").isEmpty())
+    }
+
+    @Test fun noticesAPushAndReadsItsBuilds() {
+        fun state(command: String, result: String?, failed: Boolean = false) = ChatState(busy = true, items = listOf(ToolItem("t", "Bash", JSONObject().put("command", command), result, failed)))
+        for (c in listOf("git push", "cd app && git -C x push -q origin main; ls")) assertTrue(c, Chats.pushed(state(c, null), state(c, "")))
+        assertFalse(Chats.pushed(state("git push", ""), state("git push", "")))
+        assertFalse(Chats.pushed(state("git push", null), state("git push", "no", failed = true)))
+        for (c in listOf("git status; echo push", "git log | grep push")) assertFalse(c, Chats.pushed(state(c, null), state(c, "")))
+
+        val since = java.time.OffsetDateTime.parse("2026-12-25T03:00:00Z").toInstant().toEpochMilli()
+        fun run(end: String?, at: String = "2026-12-25T03:10:00Z") = """{"status":"${if (end == null) "in_progress" else "completed"}","conclusion":${end?.let { "\"$it\"" }},"created_at":"$at","html_url":"https://github.com/a/b/$end"}"""
+        fun ends(vararg runs: String) = com.agentdock.app.data.GitHub.outcome(JSONObject("{\"workflow_runs\":[${runs.joinToString(",")}]}"), since).first
+        assertNull(ends()); assertNull("an old build isn't this push's", ends(run("success", "2026-12-24T03:10:00Z")))
+        assertEquals("running", ends(run("success"), run(null))); assertEquals("failure", ends(run("success"), run("timed_out")))
+        assertEquals("success", ends(run("success"), run("skipped"))); assertEquals("cancelled", ends(run("cancelled")))
+    }
+
+    @Test fun writesAChatAsText() {
+        val t = com.agentdock.app.chat.ChatFile.text("Cake", listOf(UserItem("1", "How?", photos = 1), ToolItem("2", "Bash", JSONObject(), "x"), TextItem("3", "Like **this**"), TextItem("4", "Enjoy")))
+        assertEquals("Cake\n\nYou:\n[1 picture]\nHow?\n\nClaude:\nLike **this**\n\nEnjoy\n", t)
+    }
+
     @Test fun pagesSeeOnlyTheirFolder() {
         val dir = java.nio.file.Files.createTempDirectory("page").toFile()
         try {

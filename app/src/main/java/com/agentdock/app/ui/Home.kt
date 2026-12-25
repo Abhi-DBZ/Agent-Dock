@@ -93,6 +93,7 @@ fun HomeMenu(
     LaunchedEffect(showing, reload, open, done) { if (showing) chats = withContext(Dispatchers.IO) { app.chats.recent() } }
     val pinned by app.settings.pinned.collectAsState()
     var query by remember { mutableStateOf("") }
+    var moving by remember { mutableStateOf<PastChat?>(null) }
     var renaming by remember { mutableStateOf<PastChat?>(null) }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(showing) { if (!showing) { query = ""; searching = false } }
@@ -128,7 +129,7 @@ fun HomeMenu(
                     }
                     items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
-                        PastRow(p, current, pinned = p.id in pinned, dense = true, onPin = { app.settings.setPinned(if (p.id in pinned) pinned - p.id else pinned + p.id) }, onRename = { renaming = p },
+                        PastRow(p, current, pinned = p.id in pinned, dense = true, onPin = { app.settings.setPinned(if (p.id in pinned) pinned - p.id else pinned + p.id) }, onRename = { renaming = p }, onMove = if (Chats.isQuick(p.project)) ({ moving = p }) else null,
                             onClick = { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }, onDelete = { deleting = p })
                     }
                 }
@@ -163,6 +164,9 @@ fun HomeMenu(
             renaming = null
             scope.launch { withContext(Dispatchers.IO) { runCatching { app.chats.rename(p.project, p.id, new) } }; reload++ }
         }
+    }
+    moving?.let { p ->
+        MoveDialog(p.project, p.title, onDismiss = { moving = null }) { to -> moving = null; if (p.id == chat.id) onSwitch(app.chats.past(to, p.id)) else reload++ }
     }
     if (adding) NewProject(onDismiss = { adding = false }, onSwitch, onTerminal)
     deleting?.let { p ->

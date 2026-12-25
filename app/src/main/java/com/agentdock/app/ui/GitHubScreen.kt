@@ -92,7 +92,8 @@ internal fun ConnectGitHub(onDone: () -> Unit) {
 @Composable
 fun GitHubScreen(project: String, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val hub = LocalContext.current.app.github
+    val app = LocalContext.current.app
+    val hub = app.github
     val web = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
@@ -106,6 +107,7 @@ fun GitHubScreen(project: String, onBack: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
+    var looking by remember { mutableStateOf(false) }
     var pushing by remember { mutableStateOf(false) }
 
     LaunchedEffect(project) { repos = withContext(Dispatchers.IO) { hub.repos(project) }; cwd = repos?.firstOrNull() }
@@ -164,6 +166,7 @@ fun GitHubScreen(project: String, onBack: () -> Unit) {
             val secrets = s.changes.filter(GitHub::secret)
             Card(if (s.changes.isEmpty()) "Nothing to commit" else if (s.changes.size == 1) "1 changed file" else "${s.changes.size} changed files",
                 (s.changes.take(30) + if (s.changes.size > 30) listOf("and ${s.changes.size - 30} more") else emptyList()).joinToString("\n"))
+            if (s.changes.isNotEmpty()) FilledTonalButton(onClick = { looking = true }, Modifier.fillMaxWidth()) { Text("See what changed") }
             if (secrets.isNotEmpty()) Text("These may hold passwords or keys: ${secrets.joinToString(", ")}. Check them before you commit.", color = cs.error)
             val free = doing == null && login != null
             if (s.changes.isNotEmpty()) {
@@ -176,12 +179,13 @@ fun GitHubScreen(project: String, onBack: () -> Unit) {
             }
         }
     }
+    if (looking) cwd?.let { ChangesSheet(project, null, it) { looking = false } }
     if (connecting) ConnectGitHub { connecting = false }
     if (pushing) state?.let { s ->
         AlertDialog(
             onDismissRequest = { pushing = false }, title = { Text("Push to GitHub?") },
             text = { Text("Your commits go to the branch ${s.branch} of ${s.repo}. If the project builds or releases from that branch, that may start too.") },
-            confirmButton = { TextButton(onClick = { pushing = false; run("Pushing", "Pushed") { d, r -> hub.push(d, r) } }) { Text("Push") } },
+            confirmButton = { TextButton(onClick = { pushing = false; run("Pushing", "Pushed") { d, r -> hub.push(d, r); app.watchBuild { listOf(d) } } }) { Text("Push") } },
             dismissButton = { TextButton(onClick = { pushing = false }) { Text("Cancel") } },
         )
     }

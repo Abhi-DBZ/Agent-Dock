@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         app.visible = false
+        Shortcuts.refresh(this)
         if (!locked.value) leftAt = SystemClock.elapsedRealtime()
         super.onStop()
     }

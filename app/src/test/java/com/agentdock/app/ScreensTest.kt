@@ -582,4 +582,76 @@ class ScreensTest {
         rule.onNodeWithText("Connect GitHub").assertExists()
         assertEquals(null, app.github.login.value)
     }
+
+    @Test fun movesAChatIntoAProject() {
+        val id = "33333333-0000-4000-8000-000000000000"
+        val old = "chat-33333333"
+        fun make() {
+            File(app.linux.projects, "$old/.git").mkdirs()
+            File(app.linux.projects, "$old/page.html").writeText("x")
+            java.nio.file.Files.createSymbolicLink(File(app.linux.projects, "$old/link").toPath(), File(app.linux.projects, "$old/page.html").toPath())
+            File(app.linux.chatFolder(old).apply { mkdirs() }, "$id.jsonl").writeText("{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Garden plan\"}}")
+            File(app.linux.chatFolder(old), "memory").mkdirs(); File(app.linux.chatFolder(old), "memory/MEMORY.md").writeText("- likes roses")
+        }
+        make()
+        shows("Just start typing")
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Chat actions").fetchSemanticsNodes().size == 2 }
+        rule.onAllNodesWithContentDescription("Chat actions").onFirst().performClick()
+        rule.onNodeWithText("Move to a project").performClick()
+        shows("New project"); shows("budget-app"); picture("40-move")
+        rule.onNodeWithText("Move").performClick()
+        rule.waitUntil(15_000) { File(app.linux.chatFolder("Garden-plan"), "$id.jsonl").isFile && !app.linux.chatFolder(old).exists() }
+        val now = File(app.linux.projects, "Garden-plan")
+        assertEquals("x", File(now, "link").readText())
+        assertFalse(File(app.linux.projects, old).exists())
+        val chat = app.chats.find("Garden-plan", id)!!
+        assertEquals("/root/projects/Garden-plan/page.html", chat.where("/root/projects/$old/page.html"))
+        assertEquals("/etc/hosts", chat.where("/etc/hosts"))
+
+        // In a project that is there already, the files get a folder of their own.
+        File(app.linux.projects, "budget-app/page.html").writeText("mine")
+        File(app.linux.chatFolder("budget-app"), "memory").mkdirs(); File(app.linux.chatFolder("budget-app"), "memory/MEMORY.md").writeText("- saves money")
+        make()
+        app.chats.move(old, "budget-app", "Garden plan")
+        assertEquals("mine", File(app.linux.projects, "budget-app/page.html").readText())
+        assertEquals("x", File(app.linux.projects, "budget-app/Garden-plan/link").readText())
+        assertEquals("- saves money\n- likes roses", File(app.linux.chatFolder("budget-app"), "memory/MEMORY.md").readText())
+        assertFalse(app.linux.chatFolder(old).exists())
+        assertTrue("a project's own chats stay where they are", runCatching { app.chats.move("budget-app", "x", "y") }.isFailure)
+    }
+
+    @Test fun showsWhatChangedAndSavesTheChat() {
+        shows("Just start typing")
+        rule.onNodeWithContentDescription("Speak").assertExists()
+        rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
+        rule.onNodeWithContentDescription("Send").performClick()
+        shows("Save hello.txt?"); rule.onNodeWithText("Allow").performClick()
+        shows("1 file changed"); picture("41-changed")
+        rule.onNodeWithText("1 file changed", substring = true).performClick()
+        shows("What changed"); shows("written as a whole"); rule.onNodeWithText("hello.txt").performClick(); picture("42-changes")
+
+        // Drawn on pictures here; on a phone the same goes onto the pages of a PDF.
+        val pages = ArrayList<Bitmap>()
+        val long = "# Title\n\nSome **bold** text and `code`.\n\n- one\n- two\n\n> said\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\n```\nfun x() = 1\n```\n\n" + "A long story that goes on. ".repeat(400)
+        com.agentdock.app.chat.ChatFile.draw("Cake", listOf(com.agentdock.app.chat.UserItem("1", "How?"), com.agentdock.app.chat.TextItem("2", long)), { null }, object : com.agentdock.app.chat.ChatFile.Pages {
+            override fun start() = android.graphics.Canvas(Bitmap.createBitmap(com.agentdock.app.chat.ChatFile.WIDTH, com.agentdock.app.chat.ChatFile.HEIGHT, Bitmap.Config.ARGB_8888).also { it.eraseColor(-1); pages += it })
+            override fun end() = Unit
+        })
+        assertTrue("${pages.size} pages", pages.size in 2..6)
+        for (p in pages) assertTrue("every page has text", (0 until p.height step 2).any { y -> (0 until p.width step 2).any { x -> p.getPixel(x, y) != -1 } })
+        System.getenv("SHOTS")?.let { d -> pages.forEachIndexed { i, p -> File(d, "43-page$i.png").outputStream().use { o -> p.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
+    }
+
+    @Test fun offersShortcutsAndTellsAboutBuilds() {
+        shows("Just start typing")
+        assertEquals(listOf("New chat", "Portfolio page"), Shortcuts.list(app).map { it.shortLabel.toString() })
+        app.settings.setLock(true)
+        assertEquals(listOf("New chat"), Shortcuts.list(app).map { it.shortLabel.toString() })
+        app.settings.setLock(false)
+        Notices.build(app, com.agentdock.app.data.GitHub.Outcome("me/app", "main", "failure", "https://github.com/me/app/actions/runs/1"))
+        val n = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).getNotification("me/app", 3)
+        assertEquals("Build failed", n.extras.getCharSequence("android.title").toString())
+        assertEquals("me/app, branch main. Tap for details", n.extras.getCharSequence("android.text").toString())
+    }
 }

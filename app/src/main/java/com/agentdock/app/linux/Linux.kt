@@ -381,6 +381,30 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
         delete(chatFolder(name))
     }
 
+    /**
+     * Moves a project's folder to [to], a new path inside the projects folder. Links that hold the full old path are
+     * written again: proot stands in for hard links with such links, so without this git and others would lose files.
+     */
+    fun moveFolder(from: String, to: String) {
+        val new = File(projects, to)
+        if (Files.exists(new.toPath(), LinkOption.NOFOLLOW_LINKS)) throw IOException("There is already a folder called ${new.name}")
+        new.parentFile?.mkdirs()
+        Files.move(File(projects, from).toPath(), new.toPath())
+        val links = ArrayList<Pair<Path, String>>()
+        Files.walkFileTree(new.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (attrs.isSymbolicLink) {
+                    val old = Files.readSymbolicLink(file).toString()
+                    val fixed = "$old/".replace("/root/projects/$from/", "/root/projects/$to/").dropLast(1)
+                    if (fixed != old) links += file to fixed
+                }
+                return FileVisitResult.CONTINUE
+            }
+            override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+        })
+        for ((link, target) in links) { Files.delete(link); Files.createSymbolicLink(link, java.nio.file.Paths.get(target)) }
+    }
+
     /** Deletes a folder without ever following a link out of it. */
     fun delete(dir: File) {
         if (!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) return

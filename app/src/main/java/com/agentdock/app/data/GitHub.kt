@@ -4,7 +4,11 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.agentdock.app.chat.DiffLine
+import com.agentdock.app.chat.FileChange
+import com.agentdock.app.chat.Words
 import com.agentdock.app.linux.Linux
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -86,7 +90,8 @@ class GitHub(ctx: Context, private val linux: Linux) {
             .map { if (it == dir) "/root/projects/$project" else "/root/projects/$project/${it.name}" }
     }
 
-    private fun git(cwd: String, vararg args: String, secret: String? = null): String {
+    /** Stops reading after [limit] characters. */
+    private fun git(cwd: String, vararg args: String, secret: String? = null, limit: Int = Int.MAX_VALUE): String {
         // Settings of the project itself could start programs or send the token elsewhere, so these are fixed here.
         val safe = arrayOf("git", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
         val p = if (secret == null) linux.process(cwd, *safe, *args)
@@ -97,9 +102,16 @@ class GitHub(ctx: Context, private val linux: Linux) {
         val reader = thread { runCatching { p.errorStream.bufferedReader().forEachLine { synchronized(err) { err.append(it).append('\n') } } } }
         val stop = thread { runCatching { if (!p.waitFor(3, TimeUnit.MINUTES)) p.destroyForcibly() } }
         runCatching { p.outputStream.use { if (secret != null) it.write((secret + "\n").toByteArray()) } }
-        val out = p.inputStream.bufferedReader().readText()
+        val got = StringBuilder()
+        val from = p.inputStream.bufferedReader()
+        val part = CharArray(16 * 1024)
+        while (got.length < limit) { val n = from.read(part); if (n < 0) break; got.append(part, 0, n) }
+        val cut = got.length >= limit
+        if (cut) p.destroyForcibly()
+        val out = got.toString()
         val code = p.waitFor()
         reader.join(1000); stop.interrupt()
+        if (cut) return out
         if (code != 0) throw IOException(explain(synchronized(err) { err.toString() }.ifBlank { out }))
         return out
     }
@@ -108,6 +120,47 @@ class GitHub(ctx: Context, private val linux: Linux) {
         val (branch, ahead, behind, changes) = status(git(cwd, "status", "--porcelain", "-b"))
         val url = runCatching { git(cwd, "config", "--get", "remote.origin.url").trim() }.getOrDefault("")
         return RepoState(branch, ahead, behind, changes, repo(url), runCatching { git(cwd, "rev-parse", "HEAD").trim() }.getOrDefault(""))
+    }
+
+    /** Everything that isn't committed yet, new files included. */
+    fun changes(cwd: String): List<FileChange> {
+        val base = if (runCatching { git(cwd, "rev-parse", "--verify", "HEAD") }.isSuccess) "HEAD" else "--cached"
+        val known = Words.gitChanges(git(cwd, "diff", base, "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U2", limit = 2_000_000))
+        val new = git(cwd, "ls-files", "--others", "--exclude-standard", "-z", limit = 200_000).split('\u0000').filter { it.isNotEmpty() }.take(200).map { p ->
+            val text = runCatching { linux.file("$cwd/$p", "")?.takeIf { it.length() < 200_000 }?.readText()?.takeIf { '\u0000' !in it } }.getOrNull()
+            FileChange(p, text?.trimEnd('\n')?.split('\n')?.map { DiffLine('+', it) }.orEmpty(), whole = true)
+        }
+        return known + new
+    }
+
+    /** How the builds for a push ended: "success", "failure" or "cancelled". */
+    class Outcome(val repo: String, val branch: String, val state: String, val url: String)
+
+    private val watched = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * Waits for the builds of the newest commit in [cwd], begun around [since] or later. Null when GitHub builds nothing for
+     * it, when it can't be seen, or when somebody is waiting for the same commit already.
+     */
+    suspend fun await(cwd: String, since: Long): Outcome? {
+        val s = look(cwd)
+        val repo = s.repo ?: return null
+        if (s.head.isEmpty() || !watched.add(s.head)) return null
+        var misses = 0
+        val begin = System.currentTimeMillis()
+        while (System.currentTimeMillis() - begin < 45 * 60_000L) {
+            val t = token()
+            val answer = runCatching { api("repos/$repo/actions/runs?head_sha=${s.head}&per_page=20", t) }.getOrNull()
+            if (answer == null) { if (++misses >= 5) break } else {
+                misses = 0
+                val (state, url) = outcome(answer, since - 15 * 60_000L)
+                if (state == null && System.currentTimeMillis() - begin > 3 * 60_000L) break
+                if (state != null && state != "running") return Outcome(repo, s.branch, state, url)
+            }
+            delay(if (t != null) 30_000 else 60_000) // Without a token GitHub answers 60 times an hour.
+        }
+        watched -= s.head
+        return null
     }
 
     fun commit(cwd: String, message: String) {
@@ -155,6 +208,19 @@ class GitHub(ctx: Context, private val linux: Linux) {
             val known = "..." in head && "[gone]" !in head
             return Status(head.substringBefore("...").substringBefore(" ["), if (known) count("ahead") else null, if (known) count("behind") else null,
                 lines.filter { !it.startsWith("## ") }.map { it.drop(3) })
+        }
+
+        /** What the builds in GitHub's answer come to, and the page of the one that says so. Those from before [since] don't count. */
+        fun outcome(answer: JSONObject, since: Long): Pair<String?, String> {
+            val all = answer.optJSONArray("workflow_runs")
+            val runs = (0 until (all?.length() ?: 0)).mapNotNull { all?.optJSONObject(it) }
+                .filter { r -> runCatching { java.time.OffsetDateTime.parse(r.optString("created_at")).toInstant().toEpochMilli() }.getOrDefault(0L) >= since }
+            fun page(r: JSONObject?) = r?.optString("html_url").orEmpty()
+            if (runs.isEmpty()) return null to ""
+            runs.firstOrNull { it.optString("status") != "completed" }?.let { return "running" to page(it) }
+            runs.firstOrNull { it.optString("conclusion") !in setOf("success", "skipped", "neutral", "cancelled") }?.let { return "failure" to page(it) }
+            runs.firstOrNull { it.optString("conclusion") == "cancelled" }?.let { return "cancelled" to page(it) }
+            return "success" to page(runs.first())
         }
 
         /** Files that often hold passwords or keys. */

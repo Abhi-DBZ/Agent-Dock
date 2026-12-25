@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,6 +43,28 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
 
     internal val file get() = File(owner.linux.chatFolder(project), "$id.jsonl")
 
+    /** Where this chat's files were before it was moved into a project, and where they are now. */
+    private val moved: Pair<String, String>? by lazy {
+        runCatching { JSONObject(File(owner.linux.chatFolder(project), "$id.moved").readText()).let { it.str("from") to it.str("to") } }.getOrNull()
+    }
+
+    /** Today's path of a file named in this chat, which may be from before it was moved. */
+    fun where(path: String): String {
+        val (from, to) = moved ?: return path
+        val p = path.removePrefix("file://")
+        return if (p.startsWith("$from/")) to + p.removePrefix(from) else if (p.startsWith("/") || owner.linux.file(p, project) != null) path else "$to/$p"
+    }
+
+    /** Moved or removed: must not start again under its old name. */
+    private var gone = false
+
+    /** Ends the program for good and waits until it can no longer write to its files. Not for the main thread. */
+    internal fun end() {
+        val p = synchronized(this) { gone = true; run?.process }
+        sleep()
+        runCatching { p?.waitFor(8, java.util.concurrent.TimeUnit.SECONDS) }
+    }
+
     private fun <T> change(block: ChatLog.() -> T): T {
         val before = _state.value
         val r: T
@@ -67,12 +91,14 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
 
     private fun start(): Run? {
         run?.let { return it }
+        if (gone) return null
         val s = _state.value
         if (Chats.isQuick(project)) File(owner.linux.projects, project).mkdirs()
         val args = arrayListOf(
             "/root/.local/bin/claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", s.mode,
-            "--replay-user-messages", "--append-system-prompt", Chats.ABOUT_THIS_CHAT,
+            "--replay-user-messages", "--append-system-prompt",
+            Chats.ABOUT_THIS_CHAT + moved?.let { (from, to) -> " This chat was moved into a project: files that were in $from are now in $to." }.orEmpty(),
         )
         if (s.model != "default") args += listOf("--model", s.model)
         args += if (file.isFile) listOf("--resume", id) else listOf("--session-id", id)
@@ -256,7 +282,7 @@ class PastChat(val project: String, val id: String, val title: String, val time:
 class Chats(
     val linux: Linux, val settings: Settings, val scope: CoroutineScope,
     private val onWaiting: (Chat, finished: Boolean) -> Unit, private val onBusy: () -> Unit,
-    private val onScreen: () -> Chat?, private val onAnswered: (Chat) -> Unit = {},
+    private val onScreen: () -> Chat?, private val onAnswered: (Chat) -> Unit = {}, private val onPushed: (Chat) -> Unit = {},
 ) {
     private val _open = MutableStateFlow<Map<String, Chat>>(emptyMap())
     /** The open conversation of each project. */
@@ -338,6 +364,7 @@ class Chats(
     internal fun changed(chat: Chat, before: ChatState, now: ChatState) {
         if (before.busy != now.busy) onBusy()
         if (_open.value[chat.project] !== chat) return
+        if (pushed(before, now)) onPushed(chat)
         val finished = before.busy && !now.busy
         if (now.busy && !before.busy) seen(chat.id)
         if (finished && onScreen() !== chat) { _done.update { it + chat.id }; leave(chat) }
@@ -346,6 +373,46 @@ class Chats(
         if (old != null && ask != old) onAnswered(chat)
         if (ask != null && ask != old) onWaiting(chat, false)
         else if (finished && now.items.lastOrNull() !is UserItem) onWaiting(chat, true)
+    }
+
+    /**
+     * Moves a chat that has no project into [target], with its files. A new project takes over the chat's folder; in one
+     * that is there already the files get a folder of their own, so nothing is overwritten. Not for the main thread.
+     */
+    fun move(project: String, target: String, title: String) {
+        if (!isQuick(project) || isQuick(target) || Linux.projectName(target) != target) throw IOException("This chat can't be moved there")
+        val chat = _open.value[project]
+        if (chat?.state?.value?.busy == true) throw IOException("Claude is still working in this chat")
+        chat?.end()
+        _open.update { it - project }
+        val from = File(linux.projects, project)
+        val into = File(linux.projects, target)
+        var place = target
+        if (into.exists() && from.list().isNullOrEmpty()) from.delete()
+        else {
+            if (into.exists()) {
+                val name = Linux.projectName(title) ?: "chat"
+                place = "$target/" + generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name-$it" }.first { it !in into.list().orEmpty() }
+            }
+            if (from.exists()) linux.moveFolder(project, place) else into.mkdirs()
+        }
+        val old = linux.chatFolder(project)
+        val new = linux.chatFolder(target).apply { mkdirs() }
+        val note = JSONObject().put("from", "/root/projects/$project").put("to", "/root/projects/$place").toString()
+        for (f in old.listFiles().orEmpty()) {
+            val to = File(new, f.name)
+            if (f.name.endsWith(".jsonl")) File(new, f.name.removeSuffix(".jsonl") + ".moved").writeText(note)
+            if (!to.exists()) Files.move(f.toPath(), to.toPath())
+            else if (f.isDirectory) { // What Claude noted down for itself joins the project's own notes.
+                for (m in f.listFiles().orEmpty()) {
+                    val there = File(to, m.name)
+                    if (!there.exists()) Files.move(m.toPath(), there.toPath())
+                    else if (m.name == "MEMORY.md") { there.appendText("\n" + m.readText()); m.delete() }
+                }
+                f.delete()
+            }
+        }
+        old.delete() // Only when it is empty.
     }
 
     /** Saved conversations of a project, newest first. Reads files: not for the main thread. */
@@ -402,6 +469,7 @@ class Chats(
         val dir = linux.chatFolder(project)
         File(dir, "$id.jsonl").delete()
         File(dir, "$id.title").delete()
+        File(dir, "$id.moved").delete()
         File(dir, id).takeIf { it.isDirectory }?.let(linux::delete)
     }
 
@@ -410,6 +478,14 @@ class Chats(
         internal const val ABOUT_THIS_CHAT = "The user reads this in AgentDock, a chat app on an Android phone. It can show pictures: " +
             "put ![short description](/absolute/path/to/picture.png) on a line of its own. PNG, JPEG, WebP and GIF files work, SVG does not. " +
             "The user can open and share the files you make from the app's menu."
+
+        private val PUSH = Regex("\\bgit\\b[^\\n;|&]*\\bpush\\b")
+
+        /** Whether Claude has just finished a command that pushes with git. */
+        internal fun pushed(before: ChatState, now: ChatState): Boolean = now.busy && now.items.takeLast(12).any { t ->
+            t is ToolItem && t.name == "Bash" && t.result != null && !t.failed && PUSH.containsMatchIn(t.input.str("command")) &&
+                before.items.any { it.key == t.key && it is ToolItem && it.result == null }
+        }
 
         /** Whether [query] is in something the person or Claude wrote, not only in a file or a command. */
         fun mentions(f: File, query: String): Boolean = f.useLines { lines ->
