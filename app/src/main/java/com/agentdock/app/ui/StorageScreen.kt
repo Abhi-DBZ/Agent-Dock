@@ -93,17 +93,17 @@ fun StorageScreen(sizes: Map<Part, Long>?, onBack: () -> Unit, onRemoving: () ->
             }
         },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(1.dp)) {
             PARTS.forEachIndexed { i, about ->
                 val size = sizes?.get(about.part)
                 val on = all || about.part in picked
                 val enabled = size != null && (about.part == Part.LINUX || size > 0 && !all)
-                val top = if (i == 0) 22.dp else 6.dp
-                val bottom = if (i == PARTS.lastIndex) 22.dp else 6.dp
+                val top = if (i == 0) 20.dp else 3.dp
+                val bottom = if (i == PARTS.lastIndex) 20.dp else 3.dp
                 val cs = MaterialTheme.colorScheme
-                Surface(shape = RoundedCornerShape(top, top, bottom, bottom), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(top, top, bottom, bottom), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.toggleable(on, enabled, Role.Checkbox) { picked = if (it) picked + about.part else picked - about.part }
-                        .padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                        .padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                         RowIcon(about.icon)
                         Column(Modifier.weight(1f)) {
                             Text(about.name, style = MaterialTheme.typography.bodyLarge)

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -127,59 +128,49 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         })
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Group("Look") {
+                item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
+                    Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
+                }) { dialog = "theme" }
+                toggle(Icons.Outlined.Contrast, "Pitch black", "Black backgrounds when the app is dark", black) { s.setPureBlack(it) }
+                item(Icons.Outlined.Palette, "Colour", null,
+                    trailing = { Value(if (wallpaper) "Wallpaper" else colourName(seed)); ColourDot(if (wallpaper) MaterialTheme.colorScheme.primary else Color(seed)); Chevron() }) { dialog = "colour" }
+                item(Icons.Outlined.ScreenRotation, "Screen direction", null, value = when (direction) {
+                    Settings.LANDSCAPE -> "Landscape"; Settings.TURNS -> "Turn with phone"; else -> "Portrait"
+                }) { dialog = "direction" }
+                slider(Icons.Outlined.FormatSize, "Chat text size", "$chatTextSize", chatTextSize, Settings.CHAT_TEXT_SIZES, 1, below = {
+                    ChatText { Text("Messages will look like this", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 36.dp, bottom = 10.dp)) }
+                }) { s.setChatTextSize(it) }
+                slider(Icons.Outlined.Terminal, "Terminal text size", "$textSize", textSize, Settings.TEXT_SIZES, 1) { s.setTextSize(it) }
+            }
+            Group("Claude") {
+                item(Icons.AutoMirrored.Outlined.Login, "Sign in", "Or switch to another account") { onOpen(app.sessions.login()) }
+                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Work on your repositories, private ones too" else null, value = login ?: "Connect") { dialog = "github" }
+                if (login != null) toggle(Icons.Outlined.SmartToy, "Claude can use GitHub", "Read, change and push all repositories your token covers", forClaude) { app.github.setForClaude(it) }
+                item(Icons.Outlined.Schedule, "Scheduled tasks", null) { app.page = AgentApp.Page.Tasks }
+                item(Icons.Outlined.SystemUpdate, "Update Claude Code", null) { onOpen(app.sessions.update()) }
+            }
             Group("Privacy") {
-                item(Icons.Outlined.CloudOff, "Chats stay on this phone",
-                    "Remote Control and Artifacts are off, so chats don't appear in your Claude account", trailing = {}) { dialog = "privacy" }
-                toggle(Icons.Outlined.Fingerprint, "App lock", "Ask for fingerprint or screen lock, and hide the app in recent apps", lock) { on ->
+                toggle(Icons.Outlined.Fingerprint, "App lock", "Fingerprint or screen lock to open the app", lock) { on ->
                     if (on && !ctx.getSystemService(KeyguardManager::class.java).isDeviceSecure)
                         Toast.makeText(ctx, "Set a screen lock on the phone first", Toast.LENGTH_LONG).show()
                     else s.setLock(on)
                 }
-                toggle(Icons.Outlined.FolderOpen, "Phone files",
-                    "Lets Claude read and change your downloads, photos and other files, at /sdcard. Applies to new sessions", phoneFiles) { on ->
+                toggle(Icons.Outlined.FolderOpen, "Phone files", "Claude can read and change your photos and downloads", phoneFiles) { on ->
                     if (!on) s.setPhoneFiles(false) else dialog = "files"
                 }
+                item(Icons.Outlined.CloudOff, "Chats stay on this phone", null) { dialog = "privacy" }
             }
-            Group("Chat") {
-                slider(Icons.Outlined.FormatSize, "Chat text size", "$chatTextSize", chatTextSize, Settings.CHAT_TEXT_SIZES, 1, below = {
-                    ChatText { Text("Messages will look like this", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 54.dp, bottom = 12.dp)) }
-                }) { s.setChatTextSize(it) }
-            }
-            Group("Terminal") {
-                slider(Icons.Outlined.FormatSize, "Terminal text size", "$textSize (or pinch in the terminal)", textSize, Settings.TEXT_SIZES, 1) { s.setTextSize(it) }
-                toggle(Icons.Outlined.LightMode, "Keep screen on", "While a terminal is showing", keepOn) { s.setKeepOn(it) }
-                item(Icons.Outlined.BatteryChargingFull, "Battery use",
-                    if (batteryFree) "Unrestricted: Claude keeps working in the background" else "Tap to allow, or the phone may stop Claude in the background",
+            Group("Phone") {
+                item(Icons.Outlined.BatteryChargingFull, "Battery use", if (batteryFree) null else "Tap to allow, or the phone may stop Claude in the background",
                     value = if (batteryFree) "Unrestricted" else "Optimised") {
                     val page = if (batteryFree) AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS else AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
                     runCatching { ctx.startActivity(Intent(page, Uri.parse("package:${ctx.packageName}"))) }
                 }
-            }
-            Group("Claude Code") {
-                item(Icons.AutoMirrored.Outlined.Login, "Sign in", "Sign in to Claude, or switch to another account") { onOpen(app.sessions.login()) }
-                item(Icons.Outlined.SystemUpdate, "Update Claude Code", "Gets the newest version from Anthropic") { onOpen(app.sessions.update()) }
-                item(Icons.Outlined.Storage, "Storage", "See what the files are for and choose what to remove",
-                    value = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) } ?: "Counting") { storage = true }
-            }
-            Group("Backup") {
-                item(Icons.Outlined.Backup, "Save a backup", "All chats and projects in one file, without your sign-in") { saveTo.launch("AgentDock-${java.time.LocalDate.now()}.tar.gz") }
-                item(Icons.Outlined.Restore, "Restore a backup", "Adds what is missing. Nothing on the phone is replaced") { restoreFrom.launch(arrayOf("*/*")) }
-            }
-            Group("More") {
-                item(Icons.Outlined.Schedule, "Scheduled tasks", "Let Claude do something at a set time") { app.page = AgentApp.Page.Tasks }
-                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Work on your repositories, private ones too" else "Tap to disconnect", value = login ?: "Connect") { dialog = "github" }
-                if (login != null) toggle(Icons.Outlined.SmartToy, "Claude can use GitHub", "Claude can read, change and push every repository your token covers", forClaude) { app.github.setForClaude(it) }
-            }
-            Group("Appearance") {
-                item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
-                    Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
-                }) { dialog = "theme" }
-                item(Icons.Outlined.ScreenRotation, "Screen direction", null, value = when (direction) {
-                    Settings.LANDSCAPE -> "Landscape"; Settings.TURNS -> "Turn with phone"; else -> "Portrait"
-                }) { dialog = "direction" }
-                item(Icons.Outlined.Palette, "Colour", if (wallpaper) "From your wallpaper" else colourName(seed),
-                    trailing = { ColourDot(if (wallpaper) MaterialTheme.colorScheme.primary else Color(seed)); Chevron() }) { dialog = "colour" }
-                toggle(Icons.Outlined.Contrast, "Pure black dark theme", "True black backgrounds for AMOLED screens", black) { s.setPureBlack(it) }
+                toggle(Icons.Outlined.LightMode, "Keep screen on", "While a terminal is showing", keepOn) { s.setKeepOn(it) }
+                item(Icons.Outlined.Storage, "Storage", null, value = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) } ?: "Counting") { storage = true }
+                item(Icons.Outlined.Backup, "Save a backup", "Chats and projects in one file, without your sign-in") { saveTo.launch("AgentDock-${java.time.LocalDate.now()}.tar.gz") }
+                item(Icons.Outlined.Restore, "Restore a backup", "Only adds what is missing") { restoreFrom.launch(arrayOf("*/*")) }
             }
             Group("About") {
                 item(Icons.Outlined.NewReleases, "App updates", when (val u = update) {
@@ -190,7 +181,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                     is Update.Downloading -> "Downloading"
                     Update.None -> "Tap to check"
                 }) { if (releaseOf(update) != null) showUpdate = true else app.updates.check() }
-                item(Icons.Outlined.Info, "AgentDock", "Version ${app.version()}. Not made by Anthropic", trailing = {}) { dialog = "about" }
+                item(Icons.Outlined.Info, "AgentDock", "Not made by Anthropic", value = app.version()) { dialog = "about" }
             }
         }
     }
@@ -204,7 +195,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     when (dialog) {
         "github" -> if (login == null) ConnectGitHub { dialog = "" } else AlertDialog(
             onDismissRequest = { dialog = "" }, title = { Text("Disconnect GitHub?") },
-            text = { Text("The token is removed from this phone. To end it everywhere, delete it on GitHub too.") },
+            text = { Text("The token is removed from this phone, and Claude can no longer use it. To end it everywhere, delete it on GitHub too.") },
             confirmButton = { TextButton(onClick = { dialog = ""; app.github.disconnect() }) { Text("Disconnect") } },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } },
         )
@@ -223,7 +214,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Done") } },
         )
         "privacy" -> Info("Chats stay on this phone",
-            "Chats are saved in this app's private storage. People who share your Claude account can't see them, but they can see " +
+            "Remote Control and Artifacts are off, so chats don't appear in your Claude account. They are saved in this app's private storage. People who share your Claude account can't see them, but they can see " +
                 "that some of the usage limit was used.\n\nWhat you write is still sent to Anthropic to be answered. On a company plan, " +
                 "the plan's admins may have some access.\n\nUninstalling the app deletes the chats and projects.") { dialog = "" }
         "about" -> Info("About",
@@ -231,7 +222,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 "the terminal from Termux (Apache 2.0). Claude Code is downloaded from claude.ai during setup.") { dialog = "" }
         "files" -> AlertDialog(
             onDismissRequest = { dialog = "" }, title = { Text("Let Claude use your phone files?") },
-            text = { Text("Claude will be able to read, change and delete photos, downloads and other shared files. Leave this off if you only work inside projects.") },
+            text = { Text("Claude will be able to read, change and delete photos, downloads and other shared files, at /sdcard. It applies from the next time a chat or terminal starts. Leave this off if you only work inside projects.") },
             confirmButton = {
                 TextButton(onClick = {
                     dialog = ""

@@ -1,5 +1,6 @@
 package com.agentdock.app.ui
 
+import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,17 +21,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.agentdock.app.data.Settings
 import com.materialkolor.PaletteStyle
 
@@ -66,11 +71,16 @@ private fun ColorScheme.claude(dark: Boolean) = if (dark) copy(
     surfaceContainerHigh = Color(0xFFEBE8DE), surfaceContainerHighest = Color(0xFFE4E0D4),
 )
 
-private fun ColorScheme.pureBlack() = copy(
-    background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0B0B0D), surfaceContainer = Color(0xFF111114),
-    surfaceContainerHigh = Color(0xFF18181C), surfaceContainerHighest = Color(0xFF202025),
-)
+/** Black backgrounds. Everything on them is a darker shade of the chosen colours, so they still belong together. */
+private fun ColorScheme.pureBlack(): ColorScheme {
+    fun Color.dim(keep: Float) = lerp(Color.Black, this, keep)
+    return copy(
+        background = Color.Black, surface = Color.Black, surfaceDim = Color.Black, surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = surfaceContainerLow.dim(0.4f), surfaceContainer = surfaceContainer.dim(0.5f),
+        surfaceContainerHigh = surfaceContainerHigh.dim(0.55f), surfaceContainerHighest = surfaceContainerHighest.dim(0.7f), surfaceBright = surfaceBright.dim(0.75f),
+        primaryContainer = primaryContainer.dim(0.7f), secondaryContainer = secondaryContainer.dim(0.75f), outlineVariant = outlineVariant.dim(0.7f),
+    )
+}
 
 @Composable
 fun AgentTheme(settings: Settings, content: @Composable () -> Unit) {
@@ -91,6 +101,12 @@ fun AgentTheme(settings: Settings, content: @Composable () -> Unit) {
     }
     if (!(dynamic && Build.VERSION.SDK_INT >= 31) && seed == CLAUDE.toInt()) scheme = scheme.claude(dark)
     if (dark && black) scheme = scheme.pureBlack()
+    // The clock and the battery sign follow the app's own light or dark, also when that changes while it is open.
+    val view = LocalView.current
+    SideEffect {
+        val window = (ctx as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
     MaterialTheme(colorScheme = scheme, content = content)
 }
 

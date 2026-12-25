@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,13 +32,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-// Settings building blocks from DESIGN-GUIDE.md §3 (copied from Icon Mixer, plus a slider row).
+// Settings building blocks from DESIGN-GUIDE.md §3 (made lower and quieter, to match the side menu).
 
 /** Collects a section's rows so each can get its place-dependent rounded corners. */
 class GroupScope {
@@ -48,8 +53,7 @@ class GroupScope {
                 when {
                     trailing != null -> trailing()
                     value != null -> {
-                        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Value(value)
                         Chevron()
                     }
                     else -> Chevron()
@@ -59,7 +63,7 @@ class GroupScope {
     }
 
     fun toggle(icon: ImageVector, title: String, hint: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-        rows += { shape -> SettingRow(icon, title, hint, shape, enabled, { onChange(!checked) }) { Switch(checked, onChange, enabled = enabled) } }
+        rows += { shape -> SettingRow(icon, title, hint, shape, enabled, { onChange(!checked) }, checked) { Switch(checked, null, Modifier.scale(0.8f), enabled = enabled) } }
     }
 
     /** A row with a label and a slider underneath (whole numbers from [range], [step] apart). */
@@ -67,22 +71,20 @@ class GroupScope {
                below: (@Composable () -> Unit)? = null, onChange: (Int) -> Unit) {
         rows += { shape ->
             val cs = MaterialTheme.colorScheme
-            Surface(shape = shape, color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+            Surface(shape = shape, color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RowIcon(icon)
                         Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(title, style = MaterialTheme.typography.bodyLarge)
-                            Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        }
+                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Text(hint, style = MaterialTheme.typography.bodyMedium, color = cs.primary)
                     }
                     Slider(
                         value = value.toFloat(),
                         onValueChange = { onChange(((it / step).roundToInt() * step).coerceIn(range)) },
                         valueRange = range.first.toFloat()..range.last.toFloat(),
                         steps = (range.last - range.first) / step - 1,
-                        modifier = Modifier.padding(start = 54.dp),
+                        modifier = Modifier.padding(start = 36.dp).height(36.dp),
                     )
                     below?.invoke()
                 }
@@ -95,9 +97,9 @@ class GroupScope {
 fun Group(title: String, build: GroupScope.() -> Unit) {
     val g = GroupScope().apply(build)
     Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 8.dp, top = 20.dp, bottom = 8.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val big = 22.dp; val small = 6.dp
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        val big = 20.dp; val small = 3.dp
         g.rows.forEachIndexed { i, row ->
             val first = i == 0; val last = i == g.rows.lastIndex
             row(RoundedCornerShape(
@@ -109,22 +111,18 @@ fun Group(title: String, build: GroupScope.() -> Unit) {
 }
 
 @Composable
-internal fun RowIcon(icon: ImageVector) {
-    val cs = MaterialTheme.colorScheme
-    Box(Modifier.size(40.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
-    }
-}
+internal fun RowIcon(icon: ImageVector) = Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
 
 @Composable
 private fun SettingRow(
     icon: ImageVector, title: String, hint: String?, shape: RoundedCornerShape, enabled: Boolean, onClick: () -> Unit,
-    trailing: @Composable () -> Unit,
+    checked: Boolean? = null, trailing: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    Surface(shape = shape, color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = shape, color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(
-            Modifier.clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp)
+            (if (checked == null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier.toggleable(checked, enabled, Role.Switch) { onClick() })
+                .heightIn(min = 50.dp).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
                 .alpha(if (enabled) 1f else 0.45f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -141,7 +139,11 @@ private fun SettingRow(
 }
 
 @Composable
-fun Chevron() = Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Value(text: String) = Text(text, Modifier.padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+    maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+@Composable
+fun Chevron() = Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.outline)
 
 @Composable
 fun ColourDot(c: Color) = Box(Modifier.padding(end = 4.dp).size(20.dp).background(c, CircleShape))

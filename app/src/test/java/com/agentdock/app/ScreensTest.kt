@@ -256,8 +256,13 @@ class ScreensTest {
         for ((name, colour, mode) in listOf(Triple("claude-light", claude, 1), Triple("claude-dark", claude, 2), Triple("mono-light", mono, 1), Triple("mono-dark", mono, 2))) {
             rule.runOnUiThread { app.settings.setSeedColor(colour); app.settings.setThemeMode(mode) }
             rule.waitForIdle(); picture("12-$name")
+            val bars = androidx.core.view.WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView)
+            assertEquals("dark signs on a light app, light ones on a dark app", mode == 1, bars.isAppearanceLightStatusBars)
         }
+        rule.runOnUiThread { app.settings.setSeedColor(claude); app.settings.setPureBlack(true) }
+        rule.waitForIdle(); picture("12-claude-black")
         rule.runOnUiThread { app.inSettings = true }
+        shows("Pitch black"); picture("12-settings-black")
         shows("Colour"); rule.onNodeWithText("Colour").performScrollTo().performClick()
         shows("Monochrome"); picture("13-colours")
     }

@@ -43,7 +43,7 @@ class AgentApp : Application() {
         Sessions(linux, onBell = { if (!visible) Notices.bell(this, it.title) }, onChange = { keepAlive() })
     }
 
-    val chats by lazy {
+    val chats: Chats by lazy {
         Chats(linux, settings, scope,
             onWaiting = { chat, finished -> if (!visible) Notices.attention(this, chat, finished) },
             onBusy = { scope.launch { keepAlive(); updateIfDone(); ChatsWidget.refresh(this@AgentApp); Shortcuts.refresh(this@AgentApp) } },
@@ -51,7 +51,7 @@ class AgentApp : Application() {
     }
 
     val schedules by lazy { Schedules(this) }
-    val github by lazy { GitHub(this, linux) { chats.renew() } }
+    val github: GitHub by lazy { GitHub(this, linux) { chats.renew() } }
     val backup by lazy {
         Backup(this, scope, linux,
             extras = { JSONObject().put("pinned", JSONArray(settings.pinned.value)).put("prompts", JSONArray(settings.prompts.value)).put("tasks", JSONArray(schedules.tasks.value.map { it.json() })) },
