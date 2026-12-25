@@ -132,26 +132,26 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
                     Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
                 }) { dialog = "theme" }
-                toggle(Icons.Outlined.Contrast, "Pitch black", "Black backgrounds when the app is dark", black) { s.setPureBlack(it) }
+                toggle(Icons.Outlined.Contrast, "Pitch black", null, black) { s.setPureBlack(it) }
                 item(Icons.Outlined.Palette, "Colour", null,
                     trailing = { Value(if (wallpaper) "Wallpaper" else colourName(seed)); ColourDot(if (wallpaper) MaterialTheme.colorScheme.primary else Color(seed)); Chevron() }) { dialog = "colour" }
                 item(Icons.Outlined.ScreenRotation, "Screen direction", null, value = when (direction) {
                     Settings.LANDSCAPE -> "Landscape"; Settings.TURNS -> "Turn with phone"; else -> "Portrait"
                 }) { dialog = "direction" }
-                slider(Icons.Outlined.FormatSize, "Chat text size", "$chatTextSize", chatTextSize, Settings.CHAT_TEXT_SIZES, 1, below = {
-                    ChatText { Text("Messages will look like this", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 36.dp, bottom = 10.dp)) }
+                number(Icons.Outlined.FormatSize, "Chat text size", chatTextSize, Settings.CHAT_TEXT_SIZES, sample = {
+                    ChatText { Text("Messages look like this", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }) { s.setChatTextSize(it) }
-                slider(Icons.Outlined.Terminal, "Terminal text size", "$textSize", textSize, Settings.TEXT_SIZES, 1) { s.setTextSize(it) }
+                number(Icons.Outlined.Terminal, "Terminal text size", textSize, Settings.TEXT_SIZES) { s.setTextSize(it) }
             }
             Group("Claude") {
-                item(Icons.AutoMirrored.Outlined.Login, "Sign in", "Or switch to another account") { onOpen(app.sessions.login()) }
-                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Public and private repositories" else null, value = login ?: "Connect") { dialog = "github" }
+                item(Icons.AutoMirrored.Outlined.Login, "Sign in or switch account", null) { onOpen(app.sessions.login()) }
+                item(Icons.Outlined.CloudUpload, "GitHub", null, value = login ?: "Connect") { dialog = "github" }
                 if (login != null) toggle(Icons.Outlined.SmartToy, "Claude can use GitHub", "Read, change and push all repositories your token covers", forClaude) { app.github.setForClaude(it) }
                 item(Icons.Outlined.Schedule, "Scheduled tasks", null) { app.page = AgentApp.Page.Tasks }
                 item(Icons.Outlined.SystemUpdate, "Update Claude Code", null) { onOpen(app.sessions.update()) }
             }
             Group("Privacy") {
-                toggle(Icons.Outlined.Fingerprint, "App lock", "Fingerprint or screen lock to open the app", lock) { on ->
+                toggle(Icons.Outlined.Fingerprint, "App lock", null, lock) { on ->
                     if (on && !ctx.getSystemService(KeyguardManager::class.java).isDeviceSecure)
                         Toast.makeText(ctx, "Set a screen lock on the phone first", Toast.LENGTH_LONG).show()
                     else s.setLock(on)
@@ -169,8 +169,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 }
                 toggle(Icons.Outlined.LightMode, "Keep screen on", "While a terminal is showing", keepOn) { s.setKeepOn(it) }
                 item(Icons.Outlined.Storage, "Storage", null, value = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) } ?: "Counting") { storage = true }
-                item(Icons.Outlined.Backup, "Save a backup", "Chats and projects in one file, without your sign-in") { saveTo.launch("AgentDock-${java.time.LocalDate.now()}.tar.gz") }
-                item(Icons.Outlined.Restore, "Restore a backup", "Only adds what is missing") { restoreFrom.launch(arrayOf("*/*")) }
+                item(Icons.Outlined.Backup, "Save a backup", null) { saveTo.launch("AgentDock-${java.time.LocalDate.now()}.tar.gz") }
+                item(Icons.Outlined.Restore, "Restore a backup", null) { restoreFrom.launch(arrayOf("*/*")) }
             }
             Group("About") {
                 item(Icons.Outlined.NewReleases, "App updates", when (val u = update) {
@@ -181,7 +181,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                     is Update.Downloading -> "Downloading"
                     Update.None -> "Tap to check"
                 }) { if (releaseOf(update) != null) showUpdate = true else app.updates.check() }
-                item(Icons.Outlined.Info, "AgentDock", "Not made by Anthropic", value = app.version()) { dialog = "about" }
+                item(Icons.Outlined.Info, "AgentDock", null, value = app.version()) { dialog = "about" }
             }
         }
     }
@@ -218,7 +218,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 "that some of the usage limit was used.\n\nWhat you write is still sent to Anthropic to be answered. On a company plan, " +
                 "the plan's admins may have some access.\n\nUninstalling the app deletes the chats and projects.") { dialog = "" }
         "about" -> Info("About",
-            "Runs Anthropic's own Claude Code inside Ubuntu, using proot (GPL 2.0, github.com/termux/proot), talloc (LGPL 3.0) and " +
+            "AgentDock is not made by Anthropic. It runs Anthropic's own Claude Code inside Ubuntu, using proot (GPL 2.0, github.com/termux/proot), talloc (LGPL 3.0) and " +
                 "the terminal from Termux (Apache 2.0). Claude Code is downloaded from claude.ai during setup.") { dialog = "" }
         "files" -> AlertDialog(
             onDismissRequest = { dialog = "" }, title = { Text("Let Claude use your phone files?") },

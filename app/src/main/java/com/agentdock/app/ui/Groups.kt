@@ -2,28 +2,29 @@ package com.agentdock.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,9 +37,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 // Settings building blocks from DESIGN-GUIDE.md §3 (made lower and quieter, to match the side menu).
 
@@ -62,31 +63,25 @@ class GroupScope {
         }
     }
 
-    fun toggle(icon: ImageVector, title: String, hint: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    fun toggle(icon: ImageVector, title: String, hint: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
         rows += { shape -> SettingRow(icon, title, hint, shape, enabled, { onChange(!checked) }, checked) { Switch(checked, null, Modifier.scale(0.8f), enabled = enabled) } }
     }
 
-    /** A row with a label and a slider underneath (whole numbers from [range], [step] apart). */
-    fun slider(icon: ImageVector, title: String, hint: String, value: Int, range: IntRange, step: Int,
-               below: (@Composable () -> Unit)? = null, onChange: (Int) -> Unit) {
+    /** A row to make a number from [range] smaller or larger. [sample] stands under the title. */
+    fun number(icon: ImageVector, title: String, value: Int, range: IntRange, sample: (@Composable () -> Unit)? = null, onChange: (Int) -> Unit) {
         rows += { shape ->
             val cs = MaterialTheme.colorScheme
             Surface(shape = shape, color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RowIcon(icon)
-                        Spacer(Modifier.width(14.dp))
-                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Text(hint, style = MaterialTheme.typography.bodyMedium, color = cs.primary)
+                Row(Modifier.heightIn(min = 50.dp).padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RowIcon(icon)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.bodyLarge)
+                        sample?.invoke()
                     }
-                    Slider(
-                        value = value.toFloat(),
-                        onValueChange = { onChange(((it / step).roundToInt() * step).coerceIn(range)) },
-                        valueRange = range.first.toFloat()..range.last.toFloat(),
-                        steps = (range.last - range.first) / step - 1,
-                        modifier = Modifier.padding(start = 36.dp).height(36.dp),
-                    )
-                    below?.invoke()
+                    IconButton(onClick = { onChange(value - 1) }, Modifier.size(40.dp), enabled = value > range.first) { Icon(Icons.Outlined.Remove, "$title smaller", Modifier.size(18.dp)) }
+                    Text("$value", Modifier.widthIn(min = 22.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    IconButton(onClick = { onChange(value + 1) }, Modifier.size(40.dp), enabled = value < range.last) { Icon(Icons.Outlined.Add, "$title larger", Modifier.size(18.dp)) }
                 }
             }
         }
@@ -96,10 +91,10 @@ class GroupScope {
 @Composable
 fun Group(title: String, build: GroupScope.() -> Unit) {
     val g = GroupScope().apply(build)
-    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        val big = 20.dp; val small = 3.dp
+    Column {
+        val big = 20.dp; val small = 0.dp
         g.rows.forEachIndexed { i, row ->
             val first = i == 0; val last = i == g.rows.lastIndex
             row(RoundedCornerShape(
@@ -139,7 +134,7 @@ private fun SettingRow(
 }
 
 @Composable
-internal fun Value(text: String) = Text(text, Modifier.padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+internal fun Value(text: String) = Text(text, Modifier.padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 @Composable

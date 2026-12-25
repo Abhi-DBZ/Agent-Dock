@@ -93,13 +93,13 @@ fun StorageScreen(sizes: Map<Part, Long>?, onBack: () -> Unit, onRemoving: () ->
             }
         },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             PARTS.forEachIndexed { i, about ->
                 val size = sizes?.get(about.part)
                 val on = all || about.part in picked
                 val enabled = size != null && (about.part == Part.LINUX || size > 0 && !all)
-                val top = if (i == 0) 20.dp else 3.dp
-                val bottom = if (i == PARTS.lastIndex) 20.dp else 3.dp
+                val top = if (i == 0) 20.dp else 0.dp
+                val bottom = if (i == PARTS.lastIndex) 20.dp else 0.dp
                 val cs = MaterialTheme.colorScheme
                 Surface(shape = RoundedCornerShape(top, top, bottom, bottom), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.toggleable(on, enabled, Role.Checkbox) { picked = if (it) picked + about.part else picked - about.part }

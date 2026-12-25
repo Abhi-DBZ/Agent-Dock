@@ -350,7 +350,11 @@ class ScreensTest {
         rule.runOnUiThread { app.settings.setChatTextSize(99) }
         assertEquals(28, app.settings.chatTextSize.value)
         rule.runOnUiThread { app.inSettings = true }
-        shows("Messages will look like this"); rule.onNodeWithText("Chat text size").performScrollTo(); picture("18-text-size")
+        shows("Messages look like this"); rule.onNodeWithText("Chat text size").performScrollTo(); picture("18-text-size")
+        rule.onNodeWithContentDescription("Chat text size smaller").performClick()
+        rule.waitUntil(5_000) { app.settings.chatTextSize.value == 27 }
+        rule.onNodeWithContentDescription("Terminal text size larger").performScrollTo().performClick()
+        rule.waitUntil(5_000) { app.settings.textSize.value == 13 }
     }
 
     @Test fun picksHowHardClaudeThinks() {

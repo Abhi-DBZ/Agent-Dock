@@ -4,7 +4,7 @@
 
 - Claude can work on your GitHub repositories, private ones too. Connect GitHub in Settings, then just say in any chat what to change in which repository. Claude edits it on GitHub itself, so nothing is downloaded or built on the phone unless you ask
 - You decide: "Claude can use GitHub" in Settings switches it off, and it reaches only the repositories you chose for the token. If GitHub was connected before, switch it on there first
-- Settings is shorter and calmer: lower rows, plain icons and fewer groups
+- Settings is shorter and calmer: lower rows, plain icons, fewer groups, and - and + instead of sliders
 - Pitch black: message boxes, bubbles and cards are now dark shades of your colour instead of grey-blue
 - The clock and battery signs stay readable when the phone changes between light and dark
 
