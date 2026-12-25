@@ -95,6 +95,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     val phoneFiles by s.phoneFiles.collectAsState()
     val update by app.updates.state.collectAsState()
     var showUpdate by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { app.updates.check(quiet = true) }
     if (showUpdate) UpdateDialog(update) { showUpdate = false }
     var dialog by remember { mutableStateOf("") }
     var batteryFree by remember { mutableStateOf(isBatteryFree(ctx)) }

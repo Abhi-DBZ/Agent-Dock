@@ -898,14 +898,14 @@ private fun PastSheet(chats: List<PastChat>, current: String, onDismiss: () -> U
 }
 
 @Composable
-internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true, pinned: Boolean = false, onClick: () -> Unit,
+internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true, pinned: Boolean = false, dense: Boolean = false, onClick: () -> Unit,
                      onPin: (() -> Unit)? = null, onRename: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val chats = LocalContext.current.app.chats
     val open by chats.open.collectAsState()
     val done by chats.done.collectAsState()
     val doing = Doing.of(open[p.project]?.takeIf { it.id == p.id }?.state?.collectAsState()?.value, p.id in done)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = if (dense) 3.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val time = if (System.currentTimeMillis() - p.time < DateUtils.MINUTE_IN_MILLIS) "Just now" else DateUtils.getRelativeTimeSpanString(p.time).toString()

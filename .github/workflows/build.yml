@@ -63,7 +63,8 @@ jobs:
       - name: Test and build
         run: |
           chmod +x gradlew
-          build() { ./gradlew :app:testDebugUnitTest :app:assembleRelease --stacktrace; }
+          set -o pipefail
+          build() { ./gradlew :app:testDebugUnitTest :app:assembleRelease --stacktrace 2>&1 | tee build.log; }
           # Tried again only when that download failed, never for a failed test.
           for wait in 20 60; do
             if build; then exit 0; fi
@@ -78,11 +79,14 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
 
       # Shown on the run's page, so nobody has to dig through the log.
-      - name: Name the failed tests
+      - name: Name the errors and failed tests
         if: failure()
         run: |
           python3 - <<'EOF'
-          import glob, xml.etree.ElementTree as E
+          import glob, os, xml.etree.ElementTree as E
+          log = open('build.log', errors='replace').read().splitlines() if os.path.exists('build.log') else []
+          for l in list(dict.fromkeys(l for l in log if l.startswith('e: ')))[:9]:
+              print('::error title=Does not compile::' + l[3:700].replace('%', '%25'))
           for f in glob.glob('app/build/test-results/**/*.xml', recursive=True):
               for t in E.parse(f).iter('testcase'):
                   for x in t.findall('failure'):

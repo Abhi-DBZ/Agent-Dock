@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7
+
+- New versions show up when you open the app. Before, it looked only every six hours, and said nothing when GitHub refused to answer
+- Settings looks for a new version by itself, and the menu says "Update ready" when there is one
+- More room for your chats in the menu: search is a small button next to Chats, New project is inside Projects, and the usage limits take one line each
+
 ## v0.6
 
 **Your work is safer**

@@ -173,6 +173,10 @@ class ChatTest {
         val r = Updates.parse(answer("$page/releases/download/v0.10/AgentDock-v0.10.apk"))!!
         assertEquals(listOf("0.10", "", "ab"), listOf(r.version, r.notes, r.sha256))
         assertNull(Updates.parse(answer("https://example.com/AgentDock-v0.10.apk")))
+        val l = Updates.fromLink("$page/releases/tag/v0.10")!!
+        assertEquals("0.10", l.version); assertEquals(r.url, l.url)
+        assertNull(Updates.fromLink("$page/releases"))
+        assertNull(Updates.fromLink("https://example.com/releases/tag/v0.10"))
         assertTrue(Updates.isNewer("0.10", "0.9"))
         assertTrue(Updates.isNewer("0.2.1", "0.2"))
         assertFalse(Updates.isNewer("0.2", "0.2"))

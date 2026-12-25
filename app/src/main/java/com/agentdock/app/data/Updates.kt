@@ -40,21 +40,23 @@ class Updates(private val ctx: Context, private val scope: CoroutineScope, priva
 
     fun hide(version: String) { hidden.value = version; prefs.edit().putString("hidden", version).apply() }
 
-    /** A quiet look, at most every six hours. */
-    fun checkIfStale() { if (System.currentTimeMillis() - prefs.getLong("checked", 0) > 6 * 60 * 60 * 1000L) check(quiet = true) }
+    /** A quiet look whenever the app is opened, but not again within a quarter of an hour. */
+    fun checkIfStale() { if (System.currentTimeMillis() - prefs.getLong("checked", 0) !in 0..15 * 60 * 1000L) check(quiet = true) }
 
     fun check(quiet: Boolean = false) {
         if (_state.value is Update.Checking || _state.value is Update.Downloading) return
         val before = _state.value
         if (!quiet) _state.value = Update.Checking
         scope.launch {
-            _state.value = try {
+            val found = try {
                 val r = withContext(Dispatchers.IO) { latest() }
                 prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
                 if (r != null && isNewer(r.version, current)) Update.Available(r) else Update.Latest
             } catch (e: Exception) {
                 if (quiet) before else Update.Failed("Could not check for updates. Are you online?", null)
             }
+            // An update may have been started while this was looking.
+            if (_state.value !is Update.Downloading) _state.value = found
         }
     }
 
@@ -89,7 +91,18 @@ class Updates(private val ctx: Context, private val scope: CoroutineScope, priva
         setRequestProperty("User-Agent", "AgentDock-Android")
     }
 
-    private fun latest(): Release? {
+    /** GitHub's list has the notes too, but answers only 60 times an hour per address, which a mobile network shares. Its web page has no such limit. */
+    private fun latest(): Release? = try { fromList() } catch (e: IOException) { fromPage() }
+
+    private fun fromPage(): Release? {
+        val c = open("$PAGE/releases/latest").apply { instanceFollowRedirects = false }
+        try {
+            if (c.responseCode !in 300..399) throw IOException("GitHub answered ${c.responseCode}")
+            return fromLink(c.getHeaderField("Location").orEmpty())
+        } finally { c.disconnect() }
+    }
+
+    private fun fromList(): Release? {
         val c = open("https://api.github.com/repos/$REPO/releases/latest")
         try {
             if (c.responseCode == 404) return null // Nothing released yet.
@@ -105,6 +118,7 @@ class Updates(private val ctx: Context, private val scope: CoroutineScope, priva
         val c = open(r.url)
         try {
             if (c.responseCode != 200) throw IOException("The download failed (${c.responseCode})")
+            val size = if (r.size > 0) r.size else c.contentLengthLong
             val digest = MessageDigest.getInstance("SHA-256")
             var done = 0L
             c.inputStream.use { input ->
@@ -116,12 +130,12 @@ class Updates(private val ctx: Context, private val scope: CoroutineScope, priva
                         o.write(buf, 0, n)
                         digest.update(buf, 0, n)
                         done += n
-                        if (r.size > 0) _state.value = Update.Downloading(r, (done.toFloat() / r.size).coerceAtMost(1f))
+                        if (size > 0) _state.value = Update.Downloading(r, (done.toFloat() / size).coerceAtMost(1f))
                     }
                 }
             }
             val got = digest.digest().joinToString("") { "%02x".format(it) }
-            if (r.sha256 != null && got != r.sha256 || r.size > 0 && done != r.size) throw IOException("The download was damaged. Try again.")
+            if (r.sha256 != null && got != r.sha256 || size > 0 && done != size) throw IOException("The download was damaged. Try again.")
         } catch (e: Exception) {
             out.delete()
             throw e
@@ -145,6 +159,12 @@ class Updates(private val ctx: Context, private val scope: CoroutineScope, priva
                     a.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
             }
             return null
+        }
+
+        /** The release a link like .../releases/tag/v0.7 is about; the file's name is the one build.yml gives it. */
+        fun fromLink(link: String): Release? {
+            val version = Regex(Regex.escape("$PAGE/releases/tag/v") + "([0-9]+(?:\\.[0-9]+)*)", RegexOption.IGNORE_CASE).matchEntire(link)?.groupValues?.get(1) ?: return null
+            return Release(version, "", "$PAGE/releases/download/v$version/AgentDock-v$version.apk", 0, null)
         }
 
         fun isNewer(remote: String, local: String): Boolean {

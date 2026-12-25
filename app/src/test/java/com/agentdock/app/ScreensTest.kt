@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import com.agentdock.app.chat.Chats
@@ -420,8 +421,11 @@ class ScreensTest {
         }
         shows("Just start typing")
         rule.onNodeWithContentDescription("Menu").performClick()
-        shows("Search chats"); shows("Tax letter"); picture("30-menu")
-        rule.onNode(hasSetTextAction() and hasText("Search chats")).performTextInput("BALLOON")
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Search chats").fetchSemanticsNodes().size == 1 }
+        shows("Tax letter"); picture("30-menu")
+        rule.onNodeWithContentDescription("Search chats").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction() and hasContentDescription("Search chats")).performTextInput("BALLOON")
         // The list behind the menu still has it.
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Tax letter").fetchSemanticsNodes().size == 1 && rule.onAllNodesWithText("Birthday card").fetchSemanticsNodes().size == 2 }
         rule.onAllNodesWithContentDescription("Chat actions").onFirst().performClick()

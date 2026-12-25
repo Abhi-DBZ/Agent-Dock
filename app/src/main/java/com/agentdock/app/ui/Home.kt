@@ -3,21 +3,23 @@ package com.agentdock.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -31,8 +33,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -45,9 +45,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.text.format.DateUtils
@@ -86,7 +94,9 @@ fun HomeMenu(
     val pinned by app.settings.pinned.collectAsState()
     var query by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf<PastChat?>(null) }
-    LaunchedEffect(showing) { if (!showing) query = "" }
+    var searching by remember { mutableStateOf(false) }
+    LaunchedEffect(showing) { if (!showing) { query = ""; searching = false } }
+    val update by app.updates.state.collectAsState()
     var found by remember { mutableStateOf<List<PastChat>?>(null) }
     LaunchedEffect(query, chats) {
         if (query.isBlank()) { found = null; return@LaunchedEffect }
@@ -100,34 +110,34 @@ fun HomeMenu(
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet {
-                Text("AgentDock", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 28.dp, top = 20.dp, bottom = 12.dp))
-                Column(Modifier.padding(horizontal = 12.dp)) {
-                    NavigationDrawerItem({ Text("New chat") }, false, { close(); onSwitch(app.chats.quick()) }, icon = { Icon(Icons.Outlined.AddComment, null) })
-                    NavigationDrawerItem({ Text("New project") }, false, { close(); adding = true }, icon = { Icon(Icons.Outlined.CreateNewFolder, null) })
-                    NavigationDrawerItem({ Text("Projects") }, false, onProjects, icon = { Icon(Icons.Outlined.Folder, null) })
-                    NavigationDrawerItem({ Text("Scheduled tasks") }, false, { app.page = AgentApp.Page.Tasks }, icon = { Icon(Icons.Outlined.Schedule, null) })
+                Text("AgentDock", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp))
+                MenuRow(Icons.Outlined.AddComment, "New chat") { close(); onSwitch(app.chats.quick()) }
+                MenuRow(Icons.Outlined.Folder, "Projects", onClick = onProjects)
+                MenuRow(Icons.Outlined.Schedule, "Scheduled tasks") { app.page = AgentApp.Page.Tasks }
+                HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (searching) SearchField(query, { query = it }, Modifier.weight(1f)) { query = ""; searching = false }
+                    else {
+                        Text(if (chats.isEmpty()) "Your chats show up here" else "Chats", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (chats.size > 1) IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search chats", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                if (chats.size > 1 || query.isNotEmpty()) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), placeholder = { Text("Search chats") },
-                    singleLine = true, shape = RoundedCornerShape(24.dp), leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } })
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
-                    item {
-                        Text(if (chats.isEmpty()) "Your chats show up here" else if (found?.isEmpty() == true) "No chat has that in it" else "Chats", style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+                    if (found?.isEmpty() == true) item {
+                        Text("No chat has that in it", Modifier.padding(8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
-                        PastRow(p, current, pinned = p.id in pinned, onPin = { app.settings.setPinned(if (p.id in pinned) pinned - p.id else pinned + p.id) }, onRename = { renaming = p },
+                        PastRow(p, current, pinned = p.id in pinned, dense = true, onPin = { app.settings.setPinned(if (p.id in pinned) pinned - p.id else pinned + p.id) }, onRename = { renaming = p },
                             onClick = { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }, onDelete = { deleting = p })
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                    .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 4.dp).clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                     UsageList(state.limits, short = true)
                 }
-                NavigationDrawerItem({ Text("Settings") }, false, onSettings, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), icon = { Icon(Icons.Outlined.Settings, null) })
+                MenuRow(Icons.Outlined.Settings, "Settings", if (releaseOf(update) != null) "Update ready" else null, onSettings)
                 Spacer(Modifier.height(4.dp))
             }
         },
@@ -178,12 +188,39 @@ fun HomeMenu(
     }
 }
 
-private fun resets(ctx: Context, time: Long): String {
-    val day = if (DateUtils.isToday(time)) 0 else DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
+/** One line of the menu; lower than Material's own, so more chats fit. */
+@Composable
+private fun MenuRow(icon: ImageVector, text: String, note: String? = null, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Icon(icon, null, tint = cs.onSurfaceVariant)
+        Text(text, Modifier.weight(1f), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        if (note != null) Text(note, color = cs.primary, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Takes the place of the "Chats" line, so searching needs no room of its own. */
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier, onClose: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.bodyLarge
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Box(modifier) {
+        if (query.isEmpty()) Text("Search chats", style = style, color = cs.onSurfaceVariant)
+        BasicTextField(query, onChange, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search chats" }, singleLine = true,
+            textStyle = style.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary))
+    }
+    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Clear search", tint = cs.onSurfaceVariant) }
+}
+
+private fun resets(ctx: Context, time: Long, short: Boolean): String {
+    val day = if (DateUtils.isToday(time)) 0 else if (short) DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL else DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
     return "Resets " + DateUtils.formatDateTime(ctx, time, DateUtils.FORMAT_SHOW_TIME or day)
 }
 
-/** The limits as bars. [short] leaves out those for a single model. */
+/** The limits as bars. [short] leaves out those for a single model, and keeps each to one line and its bar. */
 @Composable
 private fun UsageList(limits: List<Limit>?, short: Boolean) {
     val ctx = LocalContext.current
@@ -195,12 +232,14 @@ private fun UsageList(limits: List<Limit>?, short: Boolean) {
     }
     (if (short) limits.take(2) else limits).forEach { l ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row {
-                Text(l.name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(l.name, style = MaterialTheme.typography.labelLarge)
+                Text(if (short) l.resets?.let { resets(ctx, it, true) }.orEmpty() else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${l.percent}% used", style = MaterialTheme.typography.labelLarge, color = if (l.percent >= 90) cs.error else cs.primary)
             }
             LinearProgressIndicator({ (l.percent / 100f).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = if (l.percent >= 90) cs.error else cs.primary)
-            l.resets?.let { Text(resets(ctx, it), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+            if (!short) l.resets?.let { Text(resets(ctx, it, false), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
         }
     }
 }
