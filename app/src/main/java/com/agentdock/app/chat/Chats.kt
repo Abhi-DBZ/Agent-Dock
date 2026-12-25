@@ -1,6 +1,7 @@
 package com.agentdock.app.chat
 
 import android.graphics.Bitmap
+import com.agentdock.app.data.GitHub
 import com.agentdock.app.data.Settings
 import com.agentdock.app.linux.Linux
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,9 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         return if (p.startsWith("$from/")) to + p.removePrefix(from) else if (p.startsWith("/") || owner.linux.file(p, project) != null) path else "$to/$p"
     }
 
+    /** What Claude may use has changed, so the program starts anew once it is done. */
+    internal var renew = false
+
     /** Moved or removed: must not start again under its old name. */
     private var gone = false
 
@@ -102,6 +106,8 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         )
         if (s.model != "default") args += listOf("--model", s.model)
         args += if (file.isFile) listOf("--resume", id) else listOf("--session-id", id)
+        val access = owner.access()
+        if (access != null) { args[args.indexOf("--append-system-prompt") + 1] += GitHub.about(access); args.addAll(0, GitHub.WITH_ACCESS) }
         val process = try {
             owner.linux.process("/root/projects/$project", *args.toTypedArray())
         } catch (e: Exception) {
@@ -110,6 +116,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         }
         val r = Run(process)
         run = r
+        if (access != null) r.out.trySend(access.token)
         r.out.trySend(control("initialize").toString())
         // Not a start option: "default" would then only lead back to the level it started with.
         if (s.effort != "default") r.out.trySend(effortRequest(s.effort).toString())
@@ -283,6 +290,7 @@ class Chats(
     val linux: Linux, val settings: Settings, val scope: CoroutineScope,
     private val onWaiting: (Chat, finished: Boolean) -> Unit, private val onBusy: () -> Unit,
     private val onScreen: () -> Chat?, private val onAnswered: (Chat) -> Unit = {}, private val onPushed: (Chat) -> Unit = {},
+    internal val access: () -> GitHub.Access? = { null },
 ) {
     private val _open = MutableStateFlow<Map<String, Chat>>(emptyMap())
     /** The open conversation of each project. */
@@ -359,6 +367,9 @@ class Chats(
 
     fun close(project: String, id: String) { if (_open.value[project]?.id == id) close(project) }
 
+    /** GitHub was connected, disconnected or switched for Claude: chats take that up with their next message. */
+    fun renew() = _open.value.values.forEach { if (it.state.value.busy) it.renew = true else it.sleep() }
+
     fun closeAll() = _open.value.keys.toList().forEach(::close)
 
     internal fun changed(chat: Chat, before: ChatState, now: ChatState) {
@@ -368,6 +379,7 @@ class Chats(
         val finished = before.busy && !now.busy
         if (now.busy && !before.busy) seen(chat.id)
         if (finished && onScreen() !== chat) { _done.update { it + chat.id }; leave(chat) }
+        if (finished && chat.renew) { chat.renew = false; chat.sleep() }
         val ask = now.asks.firstOrNull()?.id
         val old = before.asks.firstOrNull()?.id
         if (old != null && ask != old) onAnswered(chat)

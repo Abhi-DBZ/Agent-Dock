@@ -577,7 +577,9 @@ class ScreensTest {
         rule.runOnUiThread { app.inSettings = true }
         shows("Save a backup")
         rule.onNodeWithText("GitHub").performScrollTo().performClick()
-        shows("Open GitHub"); picture("38-github")
+        shows("Open GitHub"); shows("Let Claude use it"); picture("38-github")
+        assertEquals("without an account there is nothing to give", null, app.github.apply { setForClaude(true) }.access())
+        app.github.disconnect()
         rule.onNode(hasSetTextAction() and hasText("Token")).performTextInput("not a token")
         rule.onNodeWithText("Connect GitHub").assertExists()
         assertEquals(null, app.github.login.value)

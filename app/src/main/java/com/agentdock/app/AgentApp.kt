@@ -47,11 +47,11 @@ class AgentApp : Application() {
         Chats(linux, settings, scope,
             onWaiting = { chat, finished -> if (!visible) Notices.attention(this, chat, finished) },
             onBusy = { scope.launch { keepAlive(); updateIfDone(); ChatsWidget.refresh(this@AgentApp); Shortcuts.refresh(this@AgentApp) } },
-            onScreen = { chat }, onAnswered = { Notices.clear(this, it.id) }, onPushed = { c -> watchBuild { github.repos(c.project) } })
+            onScreen = { chat }, onAnswered = { Notices.clear(this, it.id) }, onPushed = { c -> watchBuild { github.repos(c.project) } }, access = { github.access() })
     }
 
     val schedules by lazy { Schedules(this) }
-    val github by lazy { GitHub(this, linux) }
+    val github by lazy { GitHub(this, linux) { chats.renew() } }
     val backup by lazy {
         Backup(this, scope, linux,
             extras = { JSONObject().put("pinned", JSONArray(settings.pinned.value)).put("prompts", JSONArray(settings.prompts.value)).put("tasks", JSONArray(schedules.tasks.value.map { it.json() })) },

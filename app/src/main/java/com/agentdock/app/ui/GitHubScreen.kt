@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -40,9 +42,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.agentdock.app.app
 import com.agentdock.app.data.Build
@@ -61,23 +65,31 @@ internal fun ConnectGitHub(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val token = remember { TextFieldState() }
     var error by remember { mutableStateOf<String?>(null) }
+    var claude by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDone() }, title = { Text("Connect GitHub") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
-                Text("1. Open GitHub's page for a new token.\n2. Choose only the repositories you want to use here.\n" +
-                    "3. Under Permissions, give Contents \"Read and write\" and Actions \"Read-only\".\n4. Copy the token and paste it here.")
+                Text("1. Open GitHub's page for a new token.\n2. Choose \"All repositories\", or only the ones you want to use here.\n" +
+                    "3. Under Permissions, give Contents and Workflows \"Read and write\" and Actions \"Read-only\".\n4. Copy the token and paste it here.")
                 TextButton(onClick = { web.openUri("https://github.com/settings/personal-access-tokens/new") }) { Text("Open GitHub") }
                 OutlinedSecureTextField(token, Modifier.fillMaxWidth(), label = { Text("Token") }, isError = error != null,
-                    supportingText = { Text(error ?: "Stored encrypted on this phone, outside the folders Claude works in") })
+                    supportingText = { Text(error ?: "Stored encrypted on this phone") })
+                Row(Modifier.fillMaxWidth().toggleable(claude, enabled = !busy, role = Role.Switch) { claude = it }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Let Claude use it")
+                        Text("In any chat, Claude can then read, change and push every repository you choose for the token", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(claude, null, enabled = !busy)
+                }
             }
         },
         confirmButton = {
             TextButton(enabled = !busy && token.text.isNotBlank(), onClick = {
                 busy = true; error = null
                 scope.launch {
-                    val r = withContext(Dispatchers.IO) { runCatching { app.github.connect(token.text.toString()) } }
+                    val r = withContext(Dispatchers.IO) { runCatching { app.github.connect(token.text.toString(), claude) } }
                     busy = false
                     if (r.isSuccess) onDone() else error = r.exceptionOrNull()?.message ?: "GitHub can't be reached"
                 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9
+
+- Claude can work on your GitHub repositories, private ones too. Connect GitHub in Settings, then just say in any chat what to change in which repository. Claude edits it on GitHub itself, so nothing is downloaded or built on the phone unless you ask
+- You decide: "Claude can use GitHub" in Settings switches it off, and it reaches only the repositories you chose for the token. If GitHub was connected before, switch it on there first
+
 ## v0.8
 
 - Speak instead of typing: the microphone in the message box uses your phone's own voice typing

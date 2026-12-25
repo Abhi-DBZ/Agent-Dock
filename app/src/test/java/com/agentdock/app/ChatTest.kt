@@ -304,6 +304,22 @@ class ChatTest {
         assertEquals("success", ends(run("success"), run("skipped"))); assertEquals("cancelled", ends(run("cancelled")))
     }
 
+    @Test fun handsTheGitHubTokenOverUnseen() {
+        val g = com.agentdock.app.data.GitHub
+        fun run(input: String, script: String): String {
+            val p = ProcessBuilder(g.WITH_ACCESS + listOf("/bin/bash", "-c", script, "x", "a b")).redirectErrorStream(true).start()
+            p.outputStream.use { it.write(input.toByteArray()) }
+            return p.inputStream.bufferedReader().readText().trim()
+        }
+        assertEquals("the rest of the input is left for the program", "secret|next|a b", run("secret\nnext\n", "read -r l; echo \"\$GH_TOKEN|\$l|\$1\""))
+        fun ask(host: String, protocol: String = "https") = run("secret\nprotocol=$protocol\nhost=$host\n\n", "git credential fill")
+        assertTrue(ask("github.com"), "password=secret" in ask("github.com"))
+        for (h in listOf("evil.com", "github.com.evil.com")) assertFalse(h, "secret" in ask(h))
+        assertFalse("secret" in ask("github.com", "http"))
+        val about = g.about(com.agentdock.app.data.GitHub.Access("secret", "me", "1+me@users.noreply.github.com"))
+        assertTrue("me <1+me@users.noreply.github.com>" in about); assertFalse("secret" in about)
+    }
+
     @Test fun writesAChatAsText() {
         val t = com.agentdock.app.chat.ChatFile.text("Cake", listOf(UserItem("1", "How?", photos = 1), ToolItem("2", "Bash", JSONObject(), "x"), TextItem("3", "Like **this**"), TextItem("4", "Enjoy")))
         assertEquals("Cake\n\nYou:\n[1 picture]\nHow?\n\nClaude:\nLike **this**\n\nEnjoy\n", t)

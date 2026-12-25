@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.automirrored.outlined.Login
@@ -110,6 +111,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         if (!app.hasPhoneFiles()) Toast.makeText(ctx, "Android didn't allow it, so this stays off", Toast.LENGTH_LONG).show()
     }
     val login by app.github.login.collectAsState()
+    val forClaude by app.github.forClaude.collectAsState()
     val backup by app.backup.state.collectAsState()
     val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { if (it != null) app.backup.save(it) }
     val restoreFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) app.backup.restore(it) }
@@ -165,7 +167,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             }
             Group("More") {
                 item(Icons.Outlined.Schedule, "Scheduled tasks", "Let Claude do something at a set time") { app.page = AgentApp.Page.Tasks }
-                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Connect it to commit and push from the app" else "Tap to disconnect", value = login ?: "Connect") { dialog = "github" }
+                item(Icons.Outlined.CloudUpload, "GitHub", if (login == null) "Work on your repositories, private ones too" else "Tap to disconnect", value = login ?: "Connect") { dialog = "github" }
+                if (login != null) toggle(Icons.Outlined.SmartToy, "Claude can use GitHub", "Claude can read, change and push every repository your token covers", forClaude) { app.github.setForClaude(it) }
             }
             Group("Appearance") {
                 item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
