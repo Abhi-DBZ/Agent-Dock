@@ -195,20 +195,20 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
 
     // ---- Starting programs --------------------------------------------------------------------
 
+    /** Files every program needs. Several may start at the same time while others run, so nothing is ever missing or half written. */
+    @Synchronized
+    private fun prepare(native: String): List<Pair<String, File>> {
+        listOf(libs, tmp, proc, bridge, File(root, "run/agentdock")).forEach { it.mkdirs() }
+        // proot asks for "libtalloc.so.2", a name an APK can't carry. The app's folder moves on every update, and the link with it.
+        keepLink(File(libs, "libtalloc.so.2"), "$native/libtalloc.so")
+        keepText(File(root, "etc/resolv.conf"), dns().joinToString("") { "nameserver $it\n" })
+        return hiddenProcFiles()
+    }
+
     /** Starts [command] inside Linux, in folder [cwd] (a Linux path). */
     fun launch(cwd: String, vararg command: String): Launch {
         val native = ctx.applicationInfo.nativeLibraryDir
-        listOf(libs, tmp, proc, bridge, File(root, "run/agentdock")).forEach { it.mkdirs() }
-        // proot asks for "libtalloc.so.2", a name an APK can't carry. The link is remade each time
-        // because the app's folder moves on every update.
-        File(libs, "libtalloc.so.2").let { link ->
-            Files.deleteIfExists(link.toPath())
-            Os.symlink("$native/libtalloc.so", link.path)
-        }
-        File(root, "etc/resolv.conf").let { f ->
-            Files.deleteIfExists(f.toPath())
-            f.writeText(dns().joinToString("") { "nameserver $it\n" })
-        }
+        val hidden = prepare(native)
         val args = arrayListOf(
             "proot", "--kill-on-exit", "--link2symlink", "--sysvipc", "--kernel-release=6.17.0-agentdock", "-L", "-0",
             "-r", root.path, "-w", cwd,
@@ -216,7 +216,7 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
             "-b", "${File(root, "tmp").path}:/dev/shm",
             "-b", "${bridge.path}:/run/agentdock",
         )
-        hiddenProcFiles().forEach { (path, stand) -> args += listOf("-b", "${stand.path}:$path") }
+        hidden.forEach { (path, stand) -> args += listOf("-b", "${stand.path}:$path") }
         if (phoneFiles()) args += listOf("-b", "${Environment.getExternalStorageDirectory().path}:/sdcard")
         args += listOf(
             "/usr/bin/env", "-i", "HOME=/root", "USER=root", "SHELL=/bin/bash", "LANG=C.UTF-8", "TERM=xterm-256color",
@@ -276,7 +276,7 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
     /** Android hides some system files that Linux programs expect; harmless stand-ins take their place. */
     private fun hiddenProcFiles(): List<Pair<String, File>> = PROC_STANDINS.mapNotNull { (path, text) ->
         if (runCatching { File(path).inputStream().use { it.read() } }.getOrDefault(-1) >= 0) return@mapNotNull null
-        path to File(proc, path.removePrefix("/proc/").replace('/', '_')).apply { writeText(text) }
+        path to File(proc, path.removePrefix("/proc/").replace('/', '_')).also { keepText(it, text) }
     }
 
     // ---- Links from Linux to the phone ----------------------------------------------------------
@@ -455,6 +455,26 @@ class Linux(private val ctx: Context, private val scope: CoroutineScope, private
             "/proc/sys/kernel/cap_last_cap" to "40\n",
             "/proc/sys/crypto/fips_enabled" to "0\n",
         )
+
+        /** Makes [link] lead to [target]. Whoever looks at it meanwhile finds the old one or the new one. */
+        @Synchronized
+        internal fun keepLink(link: File, target: String) {
+            if (runCatching { Files.readSymbolicLink(link.toPath()).toString() }.getOrNull() == target) return
+            val new = File(link.parentFile, ".${link.name}.new").toPath()
+            Files.deleteIfExists(new)
+            Files.createSymbolicLink(new, java.nio.file.Paths.get(target))
+            Files.move(new, link.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        }
+
+        /** The same for a file with [text] in it. */
+        @Synchronized
+        internal fun keepText(f: File, text: String) {
+            if (!Files.isSymbolicLink(f.toPath()) && runCatching { f.readText() }.getOrNull() == text) return
+            val new = File(f.parentFile, ".${f.name}.new")
+            Files.deleteIfExists(new.toPath())
+            new.writeText(text)
+            Files.move(new.toPath(), f.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        }
 
         /** Newest "ubuntu-base-24.04.N-base-<arch>.tar.gz" in a SHA256SUMS list, as (checksum, file name). */
         fun newestRelease(sums: String, arch: String): Pair<String, String>? =

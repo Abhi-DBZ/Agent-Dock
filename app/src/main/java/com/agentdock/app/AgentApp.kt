@@ -80,7 +80,7 @@ class AgentApp : Application() {
             for (cwd in runCatching(repos).getOrDefault(emptyList()).take(3)) launch {
                 watching.update { it + 1 }
                 try { github.await(cwd, since)?.let { Notices.build(this@AgentApp, it) } }
-                catch (e: java.io.IOException) { /* Nothing to tell: the push itself has said what went wrong. */ }
+                catch (e: Exception) { /* Only a notice is lost; the push itself has said what went wrong. */ }
                 finally { watching.update { it - 1 } }
             }
         }

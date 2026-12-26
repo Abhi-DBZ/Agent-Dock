@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.1
+
+- Fixed: the app could close by itself when several programs started at the same moment, for example after a push
+
 ## v0.9
 
 - Claude can work on your GitHub repositories, private ones too. Connect GitHub in Settings, then just say in any chat what to change in which repository. Claude edits it on GitHub itself, so nothing is downloaded or built on the phone unless you ask

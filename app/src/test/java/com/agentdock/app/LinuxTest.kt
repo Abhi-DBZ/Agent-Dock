@@ -42,6 +42,24 @@ class LinuxTest {
         assertEquals("x", got[2].first.link)
     }
 
+    @Test fun manyProgramsCanStartAtOnce() {
+        val dir = java.nio.file.Files.createTempDirectory("start").toFile()
+        val link = File(dir, "lib.so.2")
+        val conf = File(dir, "resolv.conf")
+        java.nio.file.Files.createSymbolicLink(conf.toPath(), java.nio.file.Paths.get("/nowhere")) // As in a fresh Ubuntu.
+        val problems = java.util.Collections.synchronizedList(ArrayList<Throwable>())
+        Linux.keepLink(link, "/app0/lib.so"); Linux.keepText(conf, "server 0")
+        (1..8).map { n -> kotlin.concurrent.thread { repeat(200) { i ->
+            runCatching {
+                Linux.keepLink(link, "/app${(n + i) % 3}/lib.so"); Linux.keepText(conf, "server ${(n + i) % 3}")
+                check(java.nio.file.Files.readSymbolicLink(link.toPath()).toString().endsWith("/lib.so")); check(conf.readText().length == 8)
+            }.onFailure { problems += it }
+        } } }.forEach { it.join() }
+        assertEquals(emptyList<Throwable>(), problems)
+        assertEquals(setOf("lib.so.2", "resolv.conf"), dir.list()!!.toSet())
+        dir.deleteRecursively()
+    }
+
     @Test fun readsLongNamesAndSkipsUnreadBodies() {
         val long = "d/".repeat(80) + "file"
         val rec = "path=$long\n".let { r -> var n = r.length + 4; "$n $r".also { check(it.length == n) } }
