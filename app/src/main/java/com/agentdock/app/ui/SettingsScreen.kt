@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Restore
@@ -75,13 +76,21 @@ import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+// The parts of the settings, by the name on their page.
+private const val LOOK = "Look"
+private const val CLAUDE = "Claude"
+private const val GITHUB = "GitHub"
+private const val PRIVACY = "Privacy"
+private const val STORAGE = "Storage and backup"
+private const val BATTERY = "Battery and screen"
+private const val ABOUT = "About and updates"
+
 private fun isBatteryFree(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
 
 @SuppressLint("BatteryLife")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
-    BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val app = ctx.app
     val s = app.settings
@@ -118,70 +127,92 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     val restoreFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) app.backup.restore(it) }
     val wallpaper = dynamic && Build.VERSION.SDK_INT >= 31
 
+    // Kept in the app, so coming back from the sign-in or the tasks leads here again.
+    val page = app.settingsPage
+    fun close() { if (page.isEmpty()) onBack() else app.settingsPage = "" }
+    BackHandler { close() }
     val scroll = rememberScrollState()
     var storage by remember { mutableStateOf(false) }
-    if (storage) { StorageScreen(used, onBack = { storage = false }, onRemoving = onBack); return }
+    if (storage) { StorageScreen(used, onBack = { storage = false }, onRemoving = { app.settingsPage = ""; onBack() }); return }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Settings") }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        TopAppBar(title = { Text(page.ifEmpty { "Settings" }) }, navigationIcon = {
+            IconButton(onClick = { close() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         })
     }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Group("Look") {
-                item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
-                    Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
-                }) { dialog = "theme" }
-                toggle(Icons.Outlined.Contrast, "Pitch black", null, black) { s.setPureBlack(it) }
-                item(Icons.Outlined.Palette, "Colour", null,
-                    trailing = { Value(if (wallpaper) "Wallpaper" else colourName(seed)); ColourDot(if (wallpaper) MaterialTheme.colorScheme.primary else Color(seed)); Chevron() }) { dialog = "colour" }
-                item(Icons.Outlined.ScreenRotation, "Screen direction", null, value = when (direction) {
-                    Settings.LANDSCAPE -> "Landscape"; Settings.TURNS -> "Turn with phone"; else -> "Portrait"
-                }) { dialog = "direction" }
-                number(Icons.Outlined.FormatSize, "Chat text size", chatTextSize, Settings.CHAT_TEXT_SIZES, sample = {
-                    ChatText { Text("Messages look like this", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }) { s.setChatTextSize(it) }
-                number(Icons.Outlined.Terminal, "Terminal text size", textSize, Settings.TEXT_SIZES) { s.setTextSize(it) }
-            }
-            Group("Claude") {
-                item(Icons.AutoMirrored.Outlined.Login, "Sign in or switch account", null) { onOpen(app.sessions.login()) }
-                item(Icons.Outlined.CloudUpload, "GitHub", null, value = login ?: "Connect") { dialog = "github" }
-                if (login != null) toggle(Icons.Outlined.SmartToy, "Claude can use GitHub", "Read, change and push all repositories your token covers", forClaude) { app.github.setForClaude(it) }
-                item(Icons.Outlined.Schedule, "Scheduled tasks", null) { app.page = AgentApp.Page.Tasks }
-                item(Icons.Outlined.SystemUpdate, "Update Claude Code", null) { onOpen(app.sessions.update()) }
-            }
-            Group("Privacy") {
-                toggle(Icons.Outlined.Fingerprint, "App lock", null, lock) { on ->
-                    if (on && !ctx.getSystemService(KeyguardManager::class.java).isDeviceSecure)
-                        Toast.makeText(ctx, "Set a screen lock on the phone first", Toast.LENGTH_LONG).show()
-                    else s.setLock(on)
+        val inside = Modifier.fillMaxSize().padding(pad)
+        if (page.isEmpty()) Column(inside.verticalScroll(scroll).padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+            val size = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) + " used" } ?: "Counting"
+            val theme = when (mode) { Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follows system" }
+            PageRow(Icons.Outlined.Palette, LOOK, listOfNotNull(theme, if (black && mode != Settings.MODE_LIGHT) "pitch black" else null, "text size $chatTextSize").joinToString(", ")) { app.settingsPage = LOOK }
+            PageRow(Icons.Outlined.SmartToy, CLAUDE, "Account, scheduled tasks, updates") { app.settingsPage = CLAUDE }
+            PageRow(Icons.Outlined.CloudUpload, GITHUB, if (login == null) "Not connected" else if (forClaude) "Connected, Claude can use it" else "Connected, off for Claude") { app.settingsPage = GITHUB }
+            PageRow(Icons.Outlined.Lock, PRIVACY, "App lock ${if (lock) "on" else "off"}, phone files ${if (phoneFiles) "on" else "off"}") { app.settingsPage = PRIVACY }
+            PageRow(Icons.Outlined.Storage, STORAGE, size) { app.settingsPage = STORAGE }
+            PageRow(Icons.Outlined.BatteryChargingFull, BATTERY, if (batteryFree) "Unrestricted" else "The phone may stop Claude in the background") { app.settingsPage = BATTERY }
+            PageRow(Icons.Outlined.Info, ABOUT, releaseOf(update)?.let { "Version ${it.version} is ready" } ?: (app.version() + if (update is Update.Latest) ", newest version" else "")) { app.settingsPage = ABOUT }
+        }
+        else Column(inside.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
+            when (page) {
+                LOOK -> Group {
+                    item(Icons.Outlined.DarkMode, "Theme", null, value = when (mode) {
+                        Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
+                    }) { dialog = "theme" }
+                    toggle(Icons.Outlined.Contrast, "Pitch black", null, black) { s.setPureBlack(it) }
+                    item(Icons.Outlined.Palette, "Colour", null,
+                        trailing = { Value(if (wallpaper) "Wallpaper" else colourName(seed)); ColourDot(if (wallpaper) MaterialTheme.colorScheme.primary else Color(seed)); Chevron() }) { dialog = "colour" }
+                    number(Icons.Outlined.FormatSize, "Chat text size", chatTextSize, Settings.CHAT_TEXT_SIZES, sample = {
+                        ChatText { Text("Messages look like this", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }) { s.setChatTextSize(it) }
+                    number(Icons.Outlined.Terminal, "Terminal text size", textSize, Settings.TEXT_SIZES) { s.setTextSize(it) }
                 }
-                toggle(Icons.Outlined.FolderOpen, "Phone files", "Let Claude use photos and downloads", phoneFiles) { on ->
-                    if (!on) s.setPhoneFiles(false) else dialog = "files"
+                CLAUDE -> Group {
+                    item(Icons.AutoMirrored.Outlined.Login, "Sign in or switch account", null) { onOpen(app.sessions.login()) }
+                    item(Icons.Outlined.Schedule, "Scheduled tasks", null) { app.page = AgentApp.Page.Tasks }
+                    item(Icons.Outlined.SystemUpdate, "Update Claude Code", null) { onOpen(app.sessions.update()) }
                 }
-                item(Icons.Outlined.CloudOff, "Chats stay on this phone", null) { dialog = "privacy" }
-            }
-            Group("Phone") {
-                item(Icons.Outlined.BatteryChargingFull, "Battery use", if (batteryFree) null else "Tap to allow, or the phone may stop Claude in the background",
-                    value = if (batteryFree) "Unrestricted" else "Optimised") {
-                    val page = if (batteryFree) AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS else AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                    runCatching { ctx.startActivity(Intent(page, Uri.parse("package:${ctx.packageName}"))) }
+                GITHUB -> Group {
+                    item(Icons.Outlined.CloudUpload, "Your account", null, value = login ?: "Not connected") { dialog = "github" }
+                    if (login != null) toggle(Icons.Outlined.SmartToy, "Claude can use GitHub", "Read, change and push all repositories your token covers", forClaude) { app.github.setForClaude(it) }
                 }
-                toggle(Icons.Outlined.LightMode, "Keep screen on", "While a terminal is showing", keepOn) { s.setKeepOn(it) }
-                item(Icons.Outlined.Storage, "Storage", null, value = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) } ?: "Counting") { storage = true }
-                item(Icons.Outlined.Backup, "Save a backup", null) { saveTo.launch("AgentDock-${java.time.LocalDate.now()}.tar.gz") }
-                item(Icons.Outlined.Restore, "Restore a backup", null) { restoreFrom.launch(arrayOf("*/*")) }
-            }
-            Group("About") {
-                item(Icons.Outlined.NewReleases, "App updates", when (val u = update) {
-                    is Update.Checking -> "Checking"
-                    is Update.Latest -> "You have the newest version"
-                    is Update.Failed -> u.message
-                    is Update.Available -> "Version ${u.release.version} is ready"
-                    is Update.Downloading -> "Downloading"
-                    Update.None -> "Tap to check"
-                }) { if (releaseOf(update) != null) showUpdate = true else app.updates.check() }
-                item(Icons.Outlined.Info, "AgentDock", null, value = app.version()) { dialog = "about" }
+                PRIVACY -> Group {
+                    toggle(Icons.Outlined.Fingerprint, "App lock", null, lock) { on ->
+                        if (on && !ctx.getSystemService(KeyguardManager::class.java).isDeviceSecure)
+                            Toast.makeText(ctx, "Set a screen lock on the phone first", Toast.LENGTH_LONG).show()
+                        else s.setLock(on)
+                    }
+                    toggle(Icons.Outlined.FolderOpen, "Phone files", "Let Claude use photos and downloads", phoneFiles) { on ->
+                        if (!on) s.setPhoneFiles(false) else dialog = "files"
+                    }
+                    item(Icons.Outlined.CloudOff, "Chats stay on this phone", null) { dialog = "privacy" }
+                }
+                STORAGE -> Group {
+                    item(Icons.Outlined.Storage, "Storage", null, value = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) } ?: "Counting") { storage = true }
+                    item(Icons.Outlined.Backup, "Save a backup", null) { saveTo.launch("AgentDock-${java.time.LocalDate.now()}.tar.gz") }
+                    item(Icons.Outlined.Restore, "Restore a backup", null) { restoreFrom.launch(arrayOf("*/*")) }
+                }
+                BATTERY -> Group {
+                    item(Icons.Outlined.BatteryChargingFull, "Battery use", if (batteryFree) null else "Tap to allow, or the phone may stop Claude in the background",
+                        value = if (batteryFree) "Unrestricted" else "Optimised") {
+                        val android = if (batteryFree) AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS else AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                        runCatching { ctx.startActivity(Intent(android, Uri.parse("package:${ctx.packageName}"))) }
+                    }
+                    toggle(Icons.Outlined.LightMode, "Keep screen on", "While a terminal is showing", keepOn) { s.setKeepOn(it) }
+                    item(Icons.Outlined.ScreenRotation, "Screen direction", null, value = when (direction) {
+                        Settings.LANDSCAPE -> "Landscape"; Settings.TURNS -> "Turn with phone"; else -> "Portrait"
+                    }) { dialog = "direction" }
+                }
+                ABOUT -> Group {
+                    item(Icons.Outlined.NewReleases, "App updates", when (val u = update) {
+                        is Update.Checking -> "Checking"
+                        is Update.Latest -> "You have the newest version"
+                        is Update.Failed -> u.message
+                        is Update.Available -> "Version ${u.release.version} is ready"
+                        is Update.Downloading -> "Downloading"
+                        Update.None -> "Tap to check"
+                    }) { if (releaseOf(update) != null) showUpdate = true else app.updates.check() }
+                    item(Icons.Outlined.Info, "AgentDock", null, value = app.version()) { dialog = "about" }
+                }
             }
         }
     }

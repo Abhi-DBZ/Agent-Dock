@@ -101,7 +101,7 @@ class AgentApp : Application() {
         if (linux.setup.value !is Setup.Ready) return
         val to = next ?: chats.quick()
         chat?.let { if (it !== to) chats.leave(it) }
-        terminal = null; inSettings = false; page = null; chat = to
+        terminal = null; inSettings = false; settingsPage = ""; page = null; chat = to
     }
 
     /** Pages that open over a chat or the settings. */
@@ -116,6 +116,8 @@ class AgentApp : Application() {
     var chat by mutableStateOf<Chat?>(null)
     var terminal by mutableStateOf<Session?>(null)
     var inSettings by mutableStateOf(false)
+    /** The opened part of the settings, empty for the first page. */
+    var settingsPage by mutableStateOf("")
     var inProjects by mutableStateOf(false)
 
     /** Whether the app is on screen (a bell then needs no notification). */

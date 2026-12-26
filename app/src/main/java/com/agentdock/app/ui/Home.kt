@@ -84,7 +84,7 @@ fun HomeMenu(
     var chats by remember { mutableStateOf<List<PastChat>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<PastChat?>(null) }
+    val acting = remember { ChatActions() }
     val showing = drawer.targetValue == DrawerValue.Open
     val state by chat.state.collectAsState()
     var usage by remember { mutableStateOf(false) }
@@ -93,8 +93,6 @@ fun HomeMenu(
     LaunchedEffect(showing, reload, open, done) { if (showing) chats = withContext(Dispatchers.IO) { app.chats.recent() } }
     val pinned by app.settings.pinned.collectAsState()
     var query by remember { mutableStateOf("") }
-    var moving by remember { mutableStateOf<PastChat?>(null) }
-    var renaming by remember { mutableStateOf<PastChat?>(null) }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(showing) { if (!showing) { query = ""; searching = false } }
     val update by app.updates.state.collectAsState()
@@ -129,8 +127,7 @@ fun HomeMenu(
                     }
                     items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
-                        PastRow(p, current, pinned = p.id in pinned, dense = true, onPin = { app.settings.setPinned(if (p.id in pinned) pinned - p.id else pinned + p.id) }, onRename = { renaming = p }, onMove = if (Chats.isQuick(p.project)) ({ moving = p }) else null,
-                            onClick = { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }, onDelete = { deleting = p })
+                        ChatRow(p, current, acting, dots = true) { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -159,35 +156,60 @@ fun HomeMenu(
         confirmButton = { TextButton(onClick = { usage = false }) { Text("Close") } },
         dismissButton = { TextButton(onClick = { chat.askUsage() }) { Text("Refresh") } },
     )
-    renaming?.let { p ->
-        RenameDialog(p.title, onDismiss = { renaming = null }) { new ->
-            renaming = null
-            scope.launch { withContext(Dispatchers.IO) { runCatching { app.chats.rename(p.project, p.id, new) } }; reload++ }
+    if (adding) NewProject(onDismiss = { adding = false }, onSwitch, onTerminal)
+    ChatDialogs(acting, chat, onSwitch) { reload++ }
+}
+
+/** The chat of a list that is about to be renamed, moved or deleted. */
+internal class ChatActions {
+    var renaming by mutableStateOf<PastChat?>(null)
+    var moving by mutableStateOf<PastChat?>(null)
+    var deleting by mutableStateOf<PastChat?>(null)
+}
+
+/** A chat in a list, with everything that can be done with it: held, or with [dots] also behind a button. */
+@Composable
+internal fun ChatRow(p: PastChat, current: Boolean, acting: ChatActions, dots: Boolean, showProject: Boolean = true, onClick: () -> Unit) {
+    val settings = LocalContext.current.app.settings
+    val pinned by settings.pinned.collectAsState()
+    val pin = p.id in pinned
+    PastRow(p, current, showProject, pin, dense = dots, dots = dots, onPin = { settings.setPinned(if (pin) pinned - p.id else pinned + p.id) }, onRename = { acting.renaming = p },
+        onMove = if (Chats.isQuick(p.project)) ({ acting.moving = p }) else null, onClick = onClick, onDelete = { acting.deleting = p })
+}
+
+/** The questions that go with [ChatActions]. [chat] is the one on screen, [onChanged] reads the list again. */
+@Composable
+internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Unit, onChanged: () -> Unit) {
+    val app = LocalContext.current.app
+    val scope = rememberCoroutineScope()
+    acting.renaming?.let { p ->
+        RenameDialog(p.title, onDismiss = { acting.renaming = null }) { new ->
+            acting.renaming = null
+            scope.launch { withContext(Dispatchers.IO) { runCatching { app.chats.rename(p.project, p.id, new) } }; onChanged() }
         }
     }
-    moving?.let { p ->
-        MoveDialog(p.project, p.title, onDismiss = { moving = null }) { to -> moving = null; if (p.id == chat.id) onSwitch(app.chats.past(to, p.id)) else reload++ }
+    acting.moving?.let { p ->
+        MoveDialog(p.project, p.title, onDismiss = { acting.moving = null }) { to -> acting.moving = null; if (p.id == chat.id) onSwitch(app.chats.past(to, p.id)) else onChanged() }
     }
-    if (adding) NewProject(onDismiss = { adding = false }, onSwitch, onTerminal)
-    deleting?.let { p ->
+    acting.deleting?.let { p ->
         AlertDialog(
-            onDismissRequest = { deleting = null }, title = { Text("Delete this chat?") },
+            onDismissRequest = { acting.deleting = null }, title = { Text("Delete this chat?") },
             text = {
                 Text("\"${p.title}\" is removed from this phone. " + if (Chats.isQuick(p.project)) "Files Claude made in it are deleted too." else "Files in ${p.project} stay.")
             },
             confirmButton = {
                 TextButton(onClick = {
-                    deleting = null
+                    acting.deleting = null
                     if (Chats.isQuick(p.project)) app.sessions.open.value.filter { it.project == p.project }.forEach(app.sessions::close)
                     scope.launch {
                         app.chats.close(p.project, p.id)
                         withContext(Dispatchers.IO) { runCatching { app.chats.delete(p.project, p.id) } }
-                        reload++
+                        onChanged()
                         if (p.id == chat.id) onSwitch(app.chats.quick())
                     }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { acting.deleting = null }) { Text("Cancel") } },
         )
     }
 }

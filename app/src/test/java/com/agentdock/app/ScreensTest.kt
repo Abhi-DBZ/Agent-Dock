@@ -131,7 +131,7 @@ class ScreensTest {
     }
 
     private fun menu(item: String) {
-        shows("Just start typing")
+        shows("New project")
         rule.onNodeWithContentDescription("Menu").performClick()
         shows(item)
         rule.onNodeWithText(item).performClick()
@@ -164,14 +164,16 @@ class ScreensTest {
         File(app.linux.projects, "$name/page.html").writeText("x")
         val saved = File(app.linux.chatFolder(name).apply { mkdirs() }, "$id.jsonl")
         saved.writeText(javaClass.getResource("/saved.jsonl")!!.readText().replace("Portfolio page", "Birthday card"))
-        shows("Just start typing")
+        shows("New project")
         rule.onNode(hasSetTextAction()).performTextInput("Half a thought")
         rule.onNodeWithContentDescription("Menu").performClick()
         shows("Birthday card"); shows("my-website, "); picture("4-menu")
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         assertFalse("Back only closes the menu", rule.activity.isFinishing)
-        menu("Settings"); shows("App updates"); picture("9-settings")
+        menu("Settings"); shows("About and updates"); picture("9-settings")
+        rule.onNodeWithText("About and updates").performClick(); shows("App updates")
+        rule.onNodeWithContentDescription("Back").performClick(); shows("Battery and screen")
         rule.onNodeWithContentDescription("Back").performClick()
         shows("Half a thought")
         val draft = app.chat
@@ -196,17 +198,17 @@ class ScreensTest {
         rule.onNodeWithContentDescription("New project").performClick()
         shows("You can leave this empty"); picture("6-new-project")
         rule.onNodeWithText("Create").performClick()
-        shows("Explain this project to me")
+        shows("Claude can read, write and run files in ")
         assertEquals("project-1", app.chat!!.project)
         rule.onNodeWithContentDescription("Back").performClick()
         shows("budget-app")
         rule.onNodeWithContentDescription("Back").performClick()
-        shows("Just start typing")
+        shows("New project")
     }
 
     @Test fun startsAProjectFromTheFirstScreen() {
-        shows("Just start typing")
-        rule.onNodeWithText("Keeps files and chats together").performClick()
+        shows("New project")
+        rule.onNodeWithText("New project").performClick()
         shows("You can leave this empty")
         rule.onNode(hasSetTextAction() and hasText("Name")).performTextInput("budget-app")
         shows("You already have a project called budget-app")
@@ -216,14 +218,14 @@ class ScreensTest {
         rule.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Holiday plans")
         shows("Will be saved as Holiday-plans")
         rule.onNodeWithText("Create").performClick()
-        shows("Explain this project to me")
+        shows("Claude can read, write and run files in ")
         assertEquals("Holiday-plans", app.chat!!.project)
         rule.onNodeWithContentDescription("Back").performClick()
-        shows("Just start typing")
+        shows("New project")
     }
 
     @Test fun pastesAnImageAndPicksAMode() {
-        shows("Just start typing")
+        shows("New project")
         rule.onNodeWithContentDescription("Add").performClick()
         shows("No copied image to paste")
         rule.onNodeWithText("Message Claude").performClick() // Closes the menu.
@@ -262,7 +264,8 @@ class ScreensTest {
         rule.runOnUiThread { app.settings.setSeedColor(claude); app.settings.setPureBlack(true) }
         rule.waitForIdle(); picture("12-claude-black")
         rule.runOnUiThread { app.inSettings = true }
-        shows("Pitch black"); picture("12-settings-black")
+        shows("Storage and backup"); picture("12-settings-black")
+        rule.onNodeWithText("Look").performClick(); shows("Pitch black"); picture("12-settings-look")
         shows("Colour"); rule.onNodeWithText("Colour").performScrollTo().performClick()
         rule.waitForIdle(); rule.onNodeWithContentDescription("Monochrome").assertExists(); picture("13-colours")
     }
@@ -274,12 +277,12 @@ class ScreensTest {
         rule.onNodeWithText("Changed style.css", substring = true).performClick()
         rule.waitForIdle(); picture("8-details")
         rule.onNodeWithContentDescription("Back").performClick()
-        shows("Just start typing")
+        shows("New project")
     }
 
     private fun openStorage() {
         rule.runOnUiThread { app.inSettings = true }
-        shows("Chat text size")
+        shows("Storage and backup"); rule.onNodeWithText("Storage and backup").performClick(); shows("Restore a backup"); picture("12-settings-storage")
         rule.onNodeWithText("Storage").performScrollTo().performClick()
         shows("Old Claude Code versions")
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Counting").fetchSemanticsNodes().isEmpty() }
@@ -297,7 +300,7 @@ class ScreensTest {
         java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get("/root/.local/share/claude/versions/2.0.0"))
         val quick = File(app.linux.projects, "chat-00000002")
         val saved = File(app.linux.chatFolder("my-website"), "old.jsonl")
-        shows("Just start typing")
+        shows("New project")
         openStorage(); picture("14-storage")
         rule.onNodeWithText("Temporary files").performScrollTo().performClick()
         rule.onNodeWithText("Old Claude Code versions").performScrollTo().performClick()
@@ -307,12 +310,12 @@ class ScreensTest {
         assertTrue("nothing goes before it is confirmed", junk.exists() && quick.exists())
         rule.onNodeWithText("Remove").performClick()
         rule.waitUntil(15_000) { !junk.exists() && !old.exists() && !quick.exists() }
-        shows("Just start typing")
+        shows("New project")
         for (f in listOf(shared, used, signIn, saved, File(app.linux.projects, "budget-app"))) assertTrue("$f must stay", f.exists())
     }
 
     @Test fun removingLinuxTakesEverything() {
-        shows("Just start typing")
+        shows("New project")
         openStorage()
         rule.onNodeWithText("Linux and Claude Code").performScrollTo().performClick()
         rule.onNodeWithText("Remove everything", substring = true).performClick()
@@ -350,6 +353,7 @@ class ScreensTest {
         rule.runOnUiThread { app.settings.setChatTextSize(99) }
         assertEquals(28, app.settings.chatTextSize.value)
         rule.runOnUiThread { app.inSettings = true }
+        shows("Look"); rule.onNodeWithText("Look").performClick()
         shows("Messages look like this"); rule.onNodeWithText("Chat text size").performScrollTo(); picture("18-text-size")
         rule.onNodeWithContentDescription("Chat text size smaller").performClick()
         rule.waitUntil(5_000) { app.settings.chatTextSize.value == 27 }
@@ -358,7 +362,7 @@ class ScreensTest {
     }
 
     @Test fun picksHowHardClaudeThinks() {
-        shows("Just start typing"); shows("Effort")
+        shows("New project"); shows("Effort")
         rule.onNodeWithText("Effort").performClick()
         shows("How hard should Claude think?"); shows("Thinks the most"); picture("19-effort")
         rule.onNodeWithText("Extra high").performClick()
@@ -375,7 +379,7 @@ class ScreensTest {
     }
 
     @Test fun showsUsageInTheSideMenu() {
-        shows("Just start typing")
+        shows("New project")
         rule.onNodeWithContentDescription("Menu").performClick()
         shows("5-hour limit"); shows("9% used"); shows("92% used"); shows("Resets "); picture("21-usage")
         assertTrue(rule.onAllNodesWithText("Weekly limit for Fable").fetchSemanticsNodes().isEmpty())
@@ -384,7 +388,7 @@ class ScreensTest {
     }
 
     @Test fun showsWhichChatsNeedALook() {
-        shows("Just start typing")
+        shows("New project")
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
         shows("Save hello.txt?")
@@ -404,10 +408,10 @@ class ScreensTest {
     }
 
     @Test fun staysInPortraitUnlessChanged() {
-        shows("Just start typing")
+        shows("New project")
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, rule.activity.requestedOrientation)
         rule.runOnUiThread { app.inSettings = true }
-        shows("Screen direction")
+        shows("Battery and screen"); rule.onNodeWithText("Battery and screen").performClick(); shows("Screen direction")
         rule.onNodeWithText("Screen direction").performScrollTo().performClick()
         shows("Turn with phone"); picture("25-direction")
         rule.onNodeWithText("Turn with phone").performClick()
@@ -428,7 +432,7 @@ class ScreensTest {
                 "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"About the ${if (id[0] == '1') "balloons" else "invoice"}\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"$title\"}")
             File(app.linux.chatFolder("chat-$id"), "$id-0000-4000-8000-000000000000.jsonl").setLastModified(1_700_000_000_000 + id[0].digitToInt() * 60_000)
         }
-        shows("Just start typing")
+        shows("New project")
         rule.onNodeWithContentDescription("Menu").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Search chats").fetchSemanticsNodes().size == 1 }
         shows("Tax letter"); picture("30-menu")
@@ -441,13 +445,47 @@ class ScreensTest {
         rule.onNodeWithText("Pin to top").performClick()
         rule.onNodeWithContentDescription("Clear search").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Tax letter").fetchSemanticsNodes().size == 2 }; picture("31-pinned")
-        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().size == 1 }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().size == 2 }
         // Only the menu's rows have these, not the list behind it. The older chat was pinned, and its row is now the first.
-        val pin = rule.onNodeWithContentDescription("Pinned").fetchSemanticsNode().boundsInRoot
+        val pins = rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().map { it.boundsInRoot }
         val rows = rule.onAllNodesWithContentDescription("Chat actions").fetchSemanticsNodes().map { it.boundsInRoot }.sortedBy { it.top }
         assertEquals(3, rows.size)
-        assertTrue(pin.center.y in rows[0].top..rows[0].bottom)
+        assertTrue(pins.any { it.center.y in rows[0].top..rows[0].bottom })
         assertEquals(setOf("11111111-0000-4000-8000-000000000000"), app.settings.pinned.value)
+    }
+
+    @Test fun holdsAChatOnTheFirstScreen() {
+        shows("Portfolio page")
+        rule.onNodeWithText("Portfolio page").performTouchInput { longClick() }
+        shows("Pin to top"); picture("44-hold")
+        rule.onNodeWithText("Pin to top").performClick()
+        rule.waitUntil(5_000) { app.settings.pinned.value == setOf("old") }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().size == 1 }
+        rule.onNodeWithText("Portfolio page").performTouchInput { longClick() }
+        shows("Rename"); rule.onNodeWithText("Rename").performClick()
+        shows("Leave it empty")
+        rule.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("My site")
+        rule.onNodeWithText("Save").performClick()
+        shows("My site")
+        rule.onNodeWithText("My site").performTouchInput { longClick() }
+        shows("Delete chat"); rule.onNodeWithText("Delete chat").performClick()
+        shows("Files in my-website stay."); rule.onNodeWithText("Delete").performClick()
+        gone("My site")
+        assertFalse(File(app.linux.chatFolder("my-website"), "old.jsonl").exists())
+        assertTrue(File(app.linux.projects, "my-website").isDirectory)
+    }
+
+    @Test fun choosesWhenClaudeReadsAMessage() {
+        shows("New project")
+        rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
+        rule.onNodeWithContentDescription("Send").performClick()
+        shows("Save hello.txt?")
+        val chat = app.chat!!
+        chat.send("And a bye file", emptyList())
+        shows("Claude reads this after the current step"); shows("When done"); picture("45-unread")
+        rule.onNodeWithText("Read now").performClick()
+        shows("Claude is about to read this")
+        assertTrue(rule.onAllNodesWithText("Read now").fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun findsInAChatAndActsOnAMessage() {
@@ -474,7 +512,7 @@ class ScreensTest {
     }
 
     @Test fun listsFilesAndTakesWhatIsShared() {
-        shows("Just start typing")
+        shows("New project")
         val old = app.chat!!
         File(app.linux.projects, "${old.project}/site/page.html").apply { parentFile!!.mkdirs(); writeText("<p>hi") }
         File(app.linux.projects, "${old.project}/node_modules/x.js").apply { parentFile!!.mkdirs(); writeText("x") }
@@ -509,7 +547,7 @@ class ScreensTest {
     }
 
     @Test fun answersFromTheNotice() {
-        shows("Just start typing")
+        shows("New project")
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
         shows("Save hello.txt?")
@@ -569,7 +607,7 @@ class ScreensTest {
     }
 
     @Test fun waitsWithTheUpdateUntilClaudeIsDone() {
-        shows("Just start typing")
+        shows("New project")
         val r = com.agentdock.app.data.Release("9.9", "News", "https://example.invalid/a.apk", 1, null)
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
@@ -584,8 +622,8 @@ class ScreensTest {
 
     @Test fun offersToConnectGitHub() {
         rule.runOnUiThread { app.inSettings = true }
-        shows("Save a backup")
-        rule.onNodeWithText("GitHub").performScrollTo().performClick()
+        shows("Not connected"); rule.onNodeWithText("GitHub").performClick()
+        shows("Your account"); rule.onNodeWithText("Your account").performClick()
         shows("Open GitHub"); shows("Let Claude use it"); picture("38-github")
         assertEquals("without an account there is nothing to give", null, app.github.apply { setForClaude(true) }.access())
         app.github.disconnect()
@@ -605,7 +643,7 @@ class ScreensTest {
             File(app.linux.chatFolder(old), "memory").mkdirs(); File(app.linux.chatFolder(old), "memory/MEMORY.md").writeText("- likes roses")
         }
         make()
-        shows("Just start typing")
+        shows("New project")
         rule.onNodeWithContentDescription("Menu").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Chat actions").fetchSemanticsNodes().size == 2 }
         rule.onAllNodesWithContentDescription("Chat actions").onFirst().performClick()
@@ -633,7 +671,7 @@ class ScreensTest {
     }
 
     @Test fun showsWhatChangedAndSavesTheChat() {
-        shows("Just start typing")
+        shows("New project")
         rule.onNodeWithContentDescription("Speak").assertExists()
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
@@ -655,7 +693,7 @@ class ScreensTest {
     }
 
     @Test fun offersShortcutsAndTellsAboutBuilds() {
-        shows("Just start typing")
+        shows("New project")
         assertEquals(listOf("New chat", "Portfolio page"), Shortcuts.list(app).map { it.shortLabel.toString() })
         app.settings.setLock(true)
         assertEquals(listOf("New chat"), Shortcuts.list(app).map { it.shortLabel.toString() })

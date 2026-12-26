@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,9 +90,9 @@ class GroupScope {
 }
 
 @Composable
-fun Group(title: String, build: GroupScope.() -> Unit) {
+fun Group(title: String? = null, build: GroupScope.() -> Unit) {
     val g = GroupScope().apply(build)
-    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (title != null) Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp))
     Column {
         val big = 20.dp; val small = 0.dp
@@ -102,6 +103,22 @@ fun Group(title: String, build: GroupScope.() -> Unit) {
                 bottomStart = if (last) big else small, bottomEnd = if (last) big else small,
             ))
         }
+    }
+}
+
+/** One line of the settings' first page: leads to a page of its own, and [hint] says how things stand there. */
+@Composable
+internal fun PageRow(icon: ImageVector, title: String, hint: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(21.dp), tint = cs.primary)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Chevron()
     }
 }
 

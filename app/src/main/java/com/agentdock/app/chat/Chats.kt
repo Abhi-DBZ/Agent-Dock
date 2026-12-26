@@ -144,6 +144,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
                         accept(m)?.let { r.out.trySend(it.toString()) }
                     }
                 }
+                sendDue()
                 delay(40) // Text arrives in many tiny pieces; this redraws the chat about 25 times a second at most.
             }
             val code = runCatching { process.waitFor() }.getOrDefault(0)
@@ -163,8 +164,21 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         return r
     }
 
-    private fun post(o: JSONObject) {
-        owner.scope.launch(Dispatchers.IO) { synchronized(this@Chat) { start()?.out?.trySend(o.toString()) } }
+    private fun post(vararg o: JSONObject) {
+        owner.scope.launch(Dispatchers.IO) { synchronized(this@Chat) { start()?.out?.let { out -> o.forEach { out.trySend(it.toString()) } } } }
+    }
+
+    /** What waiting messages say, by their key, in case they are sent once more. */
+    private val waiting = ConcurrentHashMap<String, JSONArray>()
+
+    private fun message(item: UserItem, content: JSONArray) = JSONObject().put("type", "user").put("uuid", item.uuid)
+        .put("message", JSONObject().put("role", "user").put("content", content)).put("parent_tool_use_id", JSONObject.NULL)
+
+    private fun content(item: UserItem) = waiting[item.key] ?: JSONArray().put(JSONObject().put("type", "text").put("text", item.text))
+
+    private fun sendDue() {
+        for (item in synchronized(log) { log.takeDue() }) post(message(item, content(item)))
+        if (waiting.isNotEmpty()) waiting.keys.retainAll(_state.value.items.filter { it is UserItem && it.queued }.map { it.key }.toSet())
     }
 
     private fun control(kind: String) = JSONObject().put("type", "control_request").put("request_id", UUID.randomUUID().toString())
@@ -174,7 +188,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     fun send(text: String, photos: List<ByteArray>) {
         val uuid = UUID.randomUUID().toString()
         val coded = photos.map { java.util.Base64.getEncoder().encodeToString(it) }
-        change { user(text.trim(), photos.size, coded.mapNotNull(owner.linux::keepPicture), uuid) }
+        val item = change { user(text.trim(), photos.size, coded.mapNotNull(owner.linux::keepPicture), uuid) }
         owner.scope.launch(Dispatchers.Default) {
             val content = JSONArray()
             coded.forEach {
@@ -182,16 +196,30 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
                     .put("media_type", "image/jpeg").put("data", it)))
             }
             if (text.isNotBlank()) content.put(JSONObject().put("type", "text").put("text", text.trim()))
-            post(JSONObject().put("type", "user").put("uuid", uuid).put("message", JSONObject().put("role", "user").put("content", content))
-                .put("parent_tool_use_id", JSONObject.NULL))
+            if (item.queued) waiting[item.key] = content
+            post(message(item, content))
         }
     }
 
     /** Takes back a message Claude hasn't read yet. When it is too late, the message simply stays. */
     fun cancel(message: UserItem) {
+        if (change { drop(message.uuid) }) return
         val request = control("cancel_async_message").apply { getJSONObject("request").put("message_uuid", message.uuid) }
         change { askCancel(request.getString("request_id"), message.uuid) }
         post(request)
+    }
+
+    /** Keeps a message Claude hasn't read yet until it is done with everything else. */
+    fun readLater(message: UserItem) {
+        val request = control("cancel_async_message").apply { getJSONObject("request").put("message_uuid", message.uuid) }
+        change { askHold(request.getString("request_id"), message.uuid) }
+        post(request)
+    }
+
+    /** Stops the running step, so Claude reads a waiting message at once. */
+    fun readNow(message: UserItem) {
+        val now = change { readNow(message.uuid) } ?: return
+        post(*listOfNotNull(now.send?.let { message(it, content(it)) }, if (now.stop) control("interrupt") else null).toTypedArray())
     }
 
     /** Starts a new chat by itself, without a screen, working in [mode]. */
@@ -354,6 +382,7 @@ class Chats(
     fun leave(chat: Chat) {
         if (chat.state.value.busy) return
         chat.sleep()
+        if (chat.state.value.items.any { it is UserItem && it.queued }) return // Its unsent messages are only here.
         if (isQuick(chat.project) && chat.state.value.items.isNotEmpty()) _open.update { if (it[chat.project] === chat) it - chat.project else it }
     }
 
@@ -384,7 +413,7 @@ class Chats(
         val old = before.asks.firstOrNull()?.id
         if (old != null && ask != old) onAnswered(chat)
         if (ask != null && ask != old) onWaiting(chat, false)
-        else if (finished && now.items.lastOrNull() !is UserItem) onWaiting(chat, true)
+        else if (finished && now.items.lastOrNull { it !is UserItem || !it.queued } !is UserItem) onWaiting(chat, true)
     }
 
     /**
@@ -431,14 +460,14 @@ class Chats(
     fun saved(project: String): List<PastChat> =
         list(chatFiles(project).map { project to it })
 
-    /** Saved conversations of the whole app, newest first. Reads files: not for the main thread. */
-    fun recent(limit: Int = Int.MAX_VALUE): List<PastChat> = list(linux.projects.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
-        .flatMap { p -> chatFiles(p.name).map { p.name to it } }.distinctBy { it.second.path }, limit)
+    /** Saved conversations of the whole app, newest first, but those in [first] before all others. Reads files: not for the main thread. */
+    fun recent(limit: Int = Int.MAX_VALUE, first: Set<String> = emptySet()): List<PastChat> = list(linux.projects.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
+        .flatMap { p -> chatFiles(p.name).map { p.name to it } }.distinctBy { it.second.path }, limit, first)
 
     private fun chatFiles(project: String) = linux.chatFolder(project).listFiles().orEmpty().filter { it.name.endsWith(".jsonl") }
 
-    private fun list(files: List<Pair<String, File>>, limit: Int = Int.MAX_VALUE) = files.map { Triple(it.first, it.second, it.second.lastModified()) }
-        .sortedByDescending { it.third }.asSequence()
+    private fun list(files: List<Pair<String, File>>, limit: Int = Int.MAX_VALUE, first: Set<String> = emptySet()) = files.map { Triple(it.first, it.second, it.second.lastModified()) }
+        .sortedByDescending { it.third }.sortedByDescending { it.second.name.removeSuffix(".jsonl") in first }.asSequence()
         .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), renamed(f) ?: it, time) } }.take(limit).toList()
 
     /** Chats among [from] with [query] in their name or in what was written. Reads files: not for the main thread. */
@@ -489,7 +518,10 @@ class Chats(
         private const val QUICK = "chat-"
         internal const val ABOUT_THIS_CHAT = "The user reads this in AgentDock, a chat app on an Android phone. It can show pictures: " +
             "put ![short description](/absolute/path/to/picture.png) on a line of its own. PNG, JPEG, WebP and GIF files work, SVG does not. " +
-            "The user can open and share the files you make from the app's menu."
+            "The user can open and share the files you make from the app's menu. " +
+            "New messages from the user reach you only between two steps. So run a command that may take longer than a minute, like a build, a download or " +
+            "waiting for another service, in the background, and look at it again after waits of at most 30 seconds. Don't end your turn while you still need it, " +
+            "because the app may then stop everything you started."
 
         private val PUSH = Regex("\\bgit\\b[^\\n;|&]*\\bpush\\b")
 

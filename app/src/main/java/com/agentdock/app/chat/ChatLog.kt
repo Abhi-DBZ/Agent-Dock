@@ -3,13 +3,16 @@ package com.agentdock.app.chat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.OffsetDateTime
+import java.util.UUID
 
 /** One thing shown in the chat. */
 sealed interface Item { val key: String }
-/** [pictures] are files to show. [queued] is a message Claude hasn't read yet; [uuid] is its name in Claude Code. */
+/** When Claude reads a waiting message: between two steps, once it is done with everything, or at once. */
+enum class Wait { NEXT, LATER, NOW }
+/** [pictures] are files to show. [queued] is a message Claude hasn't read yet; [uuid] is its name in Claude Code. One that waits for [Wait.LATER] is kept by the app. */
 data class UserItem(
     override val key: String, val text: String, val photos: Int = 0, val pictures: List<String> = emptyList(),
-    val queued: Boolean = false, val uuid: String = "",
+    val queued: Boolean = false, val uuid: String = "", val wait: Wait = Wait.NEXT,
 ) : Item
 data class TextItem(override val key: String, val text: String, val live: Boolean = false) : Item
 data class ThoughtItem(override val key: String, val text: String, val live: Boolean = false) : Item
@@ -81,9 +84,11 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
         return i >= 0
     }
 
-    fun user(text: String, photos: Int = 0, pictures: List<String> = emptyList(), uuid: String = "") {
-        items += UserItem(key("u"), text, photos, pictures, queued = state.busy && uuid.isNotEmpty(), uuid = uuid)
+    fun user(text: String, photos: Int = 0, pictures: List<String> = emptyList(), uuid: String = ""): UserItem {
+        val item = UserItem(key("u"), text, photos, pictures, queued = state.busy && uuid.isNotEmpty(), uuid = uuid)
+        items += item
         state = state.copy(busy = true)
+        return item
     }
 
     fun notice(text: String, error: Boolean = false, signIn: Boolean = false) { items += NoticeItem(key("n"), text, error, signIn) }
@@ -91,13 +96,56 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
     private val cancels = HashMap<String, String>()
     fun askCancel(requestId: String, uuid: String) { cancels[requestId] = uuid }
 
-    /** Claude has read a waiting message: it moves to where the conversation is now. */
-    private fun read(uuid: String) {
-        val i = items.indexOfLast { it is UserItem && it.queued && it.uuid == uuid }
-        if (i >= 0) items += (items.removeAt(i) as UserItem).copy(queued = false)
+    private val holds = HashMap<String, String>()
+    /** Claude Code is asked to give a message back, so it can wait here until everything else is done. */
+    fun askHold(requestId: String, uuid: String) { holds[requestId] = uuid }
+
+    private val due = ArrayList<UserItem>()
+    /** Kept messages whose turn has come. The owner sends them. */
+    fun takeDue(): List<UserItem> = due.toList().also { due.clear() }
+
+    private fun waiting(uuid: String) = items.indexOfLast { it is UserItem && it.queued && it.uuid == uuid }
+
+    /** Claude Code drops a message with a name it has seen before, so one that was given back gets a new name. */
+    private fun again(item: UserItem) = item.copy(queued = false, wait = Wait.NEXT, uuid = UUID.randomUUID().toString())
+
+    /** Claude is done: the first kept message starts the next turn. */
+    private fun release(): Boolean {
+        val i = items.indexOfFirst { it is UserItem && it.wait == Wait.LATER }
+        if (i < 0) return false
+        val item = again(items.removeAt(i) as UserItem)
+        items += item
+        due += item
+        state = state.copy(busy = true)
+        return true
     }
 
-    private fun nothingWaits() = items.forEachIndexed { i, it -> if (it is UserItem && it.queued) items[i] = it.copy(queued = false) }
+    /** Takes a kept message out; false when it isn't kept here. */
+    fun drop(uuid: String) = items.removeAll { it is UserItem && it.wait == Wait.LATER && it.uuid == uuid }
+
+    /** What to do so Claude reads a message at once: send [send] if there is one, then stop the running step if [stop]. */
+    class Now(val send: UserItem?, val stop: Boolean)
+
+    fun readNow(uuid: String): Now? {
+        val i = waiting(uuid)
+        if (i < 0) return null
+        val item = items[i] as UserItem
+        if (item.wait == Wait.NOW) return null
+        val busy = state.busy
+        if (item.wait != Wait.LATER) { items[i] = item.copy(wait = Wait.NOW); return Now(null, busy) }
+        val fresh = again(item)
+        if (busy) items[i] = fresh.copy(queued = true, wait = Wait.NOW)
+        else { items.removeAt(i); items += fresh; state = state.copy(busy = true) }
+        return Now(fresh, busy)
+    }
+
+    /** Claude has read a waiting message: it moves to where the conversation is now. */
+    private fun read(uuid: String) {
+        val i = waiting(uuid)
+        if (i >= 0 && (items[i] as UserItem).wait != Wait.LATER) items += (items.removeAt(i) as UserItem).copy(queued = false, wait = Wait.NEXT)
+    }
+
+    private fun nothingWaits() = items.forEachIndexed { i, it -> if (it is UserItem && it.queued && it.wait != Wait.LATER) items[i] = it.copy(queued = false, wait = Wait.NEXT) }
 
     private val modesAsked = HashMap<String, String>()
 
@@ -151,7 +199,13 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
             "control_cancel_request" -> answered(m.str("request_id"))
             "control_response" -> m.optJSONObject("response")?.let { r ->
                 cancels.remove(r.str("request_id"))?.let { uuid ->
-                    if (r.optJSONObject("response")?.optBoolean("cancelled") == true) items.removeAll { it is UserItem && it.uuid == uuid } else read(uuid)
+                    if (r.optJSONObject("response")?.optBoolean("cancelled") == true) items.removeAll { it is UserItem && it.uuid == uuid } else if (!drop(uuid)) read(uuid)
+                    return null
+                }
+                holds.remove(r.str("request_id"))?.let { uuid ->
+                    val i = waiting(uuid)
+                    if (r.optJSONObject("response")?.optBoolean("cancelled") != true) read(uuid)
+                    else if (i >= 0) { items[i] = (items[i] as UserItem).copy(wait = Wait.LATER); if (!state.busy) release() }
                     return null
                 }
                 val before = modesAsked.remove(r.str("request_id"))
@@ -296,9 +350,12 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
             items += TextItem(key("t"), m.str("result")) // Answers to /commands come only here.
         }
         settle()
-        val more = m.optInt("queued_turn_count") > 0
+        // After a stop Claude Code counts none, but goes on with the messages that wait.
+        val more = m.optInt("queued_turn_count") > 0 || aborted && items.any { it is UserItem && it.queued && it.wait != Wait.LATER }
         if (!more) nothingWaits()
         state = state.copy(busy = more)
+        // After a stop or an error, kept messages stay for the person to decide.
+        if (!more && !aborted && !m.optBoolean("is_error")) release()
     }
 
     /** Fills the chat from a saved one (Claude Code's own .jsonl file). */

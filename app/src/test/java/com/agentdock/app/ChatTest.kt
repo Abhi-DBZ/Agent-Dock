@@ -11,6 +11,7 @@ import com.agentdock.app.chat.NoticeItem
 import com.agentdock.app.chat.TextItem
 import com.agentdock.app.chat.ToolItem
 import com.agentdock.app.chat.UserItem
+import com.agentdock.app.chat.Wait
 import com.agentdock.app.chat.Words
 import com.agentdock.app.data.Updates
 import org.json.JSONObject
@@ -236,6 +237,52 @@ class ChatTest {
         log.askCancel("r2", "c")
         log.accept(json("{'type':'control_response','response':{'subtype':'success','request_id':'r2','response':{'cancelled':false}}}"))
         assertEquals("too late: it stays", "third", (log.snapshot().items.last() as UserItem).text)
+    }
+
+    private fun ChatLog.takenBack(id: String, yes: Boolean) = accept(json("{'type':'control_response','response':{'subtype':'success','request_id':'$id','response':{'cancelled':$yes}}}"))
+    private fun ChatLog.mine() = snapshot().items.filterIsInstance<UserItem>()
+
+    @Test fun keepsAMessageUntilClaudeIsDone() {
+        val log = ChatLog()
+        log.user("first", uuid = "a"); log.user("second", uuid = "b"); log.user("third", uuid = "c")
+        log.askHold("r1", "b"); log.takenBack("r1", true)
+        log.askHold("r2", "c"); log.takenBack("r2", true)
+        assertEquals(listOf(Wait.LATER, Wait.LATER), log.mine().drop(1).map { it.wait })
+        log.askHold("r3", "b"); log.takenBack("r3", false)
+        assertEquals("a second tap changes nothing", Wait.LATER, log.mine()[1].wait)
+        assertTrue(log.takeDue().isEmpty())
+        log.accept(json("{'type':'result','result':'One','queued_turn_count':0}"))
+        val due = log.takeDue().single()
+        assertEquals("second", due.text); assertFalse(due.queued)
+        assertFalse("Claude Code drops a name it has seen", due.uuid == "b")
+        assertTrue("goes straight on", log.snapshot().busy)
+        assertEquals("one at a time", listOf("third"), log.mine().filter { it.queued }.map { it.text })
+        log.accept(json("{'type':'result','is_error':true,'errors':['Limit reached']}"))
+        assertTrue(log.takeDue().isEmpty()); assertFalse(log.snapshot().busy)
+        val kept = log.mine().single { it.queued }
+        val now = log.readNow(kept.uuid)!!
+        assertEquals("third", now.send!!.text); assertFalse("nothing to stop", now.stop); assertTrue(log.snapshot().busy)
+        assertFalse(log.drop("b"))
+    }
+
+    @Test fun readsAMessageNow() {
+        val log = ChatLog()
+        log.user("first", uuid = "a"); log.user("second", uuid = "b"); log.user("third", uuid = "c")
+        log.askHold("r1", "c"); log.takenBack("r1", true)
+        val now = log.readNow("b")!!
+        assertNull("Claude Code has it already", now.send); assertTrue(now.stop)
+        assertNull("only once", log.readNow("b"))
+        // As recorded: the stopped turn ends with nothing counted, then the message is read.
+        log.accept(json("{'type':'result','is_error':true,'terminal_reason':'aborted_tools','queued_turn_count':0}"))
+        assertTrue("still going", log.snapshot().busy); assertTrue(log.takeDue().isEmpty())
+        log.accept(json("{'type':'user','isReplay':true,'uuid':'b','message':{'role':'user','content':'second'}}"))
+        assertFalse(log.mine().single { it.text == "second" }.queued)
+        val sent = log.readNow("c")!!
+        assertTrue(sent.stop); assertEquals(sent.send!!.uuid, log.mine().single { it.text == "third" }.uuid)
+        log.accept(json("{'type':'result','is_error':true,'terminal_reason':'aborted_tools','queued_turn_count':0}"))
+        log.accept(json("{'type':'user','isReplay':true,'uuid':'${sent.send!!.uuid}','message':{'role':'user','content':'third'}}"))
+        log.accept(json("{'type':'result','result':'Done','queued_turn_count':0}"))
+        assertFalse(log.snapshot().busy); assertTrue(log.mine().none { it.queued })
     }
 
     @Test fun keepsPicturesAndReadsThemInText() {

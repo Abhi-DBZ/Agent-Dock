@@ -25,7 +25,7 @@ You write what you want, see each step in plain words, and approve changes with 
 - **Pick the model**, type `/` for commands, or open the full terminal when you want it.
 - **Your look**: wallpaper colours, Claude orange, monochrome and 26 more, with light, dark and pure black themes.
 - **Optional fingerprint lock.**
-- **Updates itself** from this page: Settings > App updates.
+- **Updates itself** from this page: Settings > About and updates.
 
 ## Your chats stay on the phone
 
@@ -45,7 +45,7 @@ What you write is still sent to Anthropic so Claude can answer.
 You need a 64-bit phone with Android 10 or newer, at least 2 GB of free storage (6 GB of memory or more is best), and
 your own Claude account.
 
-If Claude stops in the background, set **Settings > Battery use** to Unrestricted.
+If Claude stops in the background, set **Settings > Battery and screen > Battery use** to Unrestricted.
 
 ## How it works
 

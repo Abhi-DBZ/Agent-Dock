@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10
+
+- New Settings: a short first page that shows how things stand, and a small page behind each line
+- More room for your chats on the first screen: the suggestions are gone, and New chat and New project are two slim buttons
+- Hold a recent chat on the first screen to pin, rename, move or delete it. Pinned chats come first there too
+- You choose when Claude reads a message you send while it works: Read now stops the running step, When done waits until everything is finished. Without a choice it is read after the current step
+- Claude runs long work like builds in the background, so it sees your new messages sooner
+- Fixed: after a stop, a chat could say Ready while Claude went on with your next message
+
 ## v0.9.1
 
 - Fixed: the app could close by itself when several programs started at the same moment, for example after a push
