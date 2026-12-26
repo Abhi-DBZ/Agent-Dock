@@ -620,6 +620,30 @@ class ScreensTest {
         rule.waitUntil(10_000) { app.updates.whenDone.value == null }
     }
 
+    @Test fun findsASetting() {
+        rule.runOnUiThread { app.inSettings = true }
+        shows("Storage and backup")
+        val search = rule.onNode(hasSetTextAction() and hasContentDescription("Search settings"))
+        search.performTextInput("font")
+        shows("Chat text size"); shows("Terminal text size"); picture("46-search")
+        assertTrue(rule.onAllNodesWithText("Theme").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithContentDescription("Chat text size larger").performClick()
+        rule.waitUntil(5_000) { app.settings.chatTextSize.value == 17 }
+        search.performTextReplacement("PITCH black")
+        shows("Black background when"); rule.onNodeWithText("Pitch black").performClick()
+        rule.waitUntil(5_000) { app.settings.pureBlack.value }
+        search.performTextReplacement("nothing like this")
+        shows("No setting has that in it")
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        shows("Storage and backup") // Back ends the search first.
+        search.performTextInput("space")
+        shows("Storage"); rule.onNodeWithText("Storage").performClick()
+        shows("Old Claude Code versions")
+        rule.onNodeWithContentDescription("Back").performClick()
+        shows("Storage")
+        assertTrue(app.inSettings)
+    }
+
     @Test fun offersToConnectGitHub() {
         rule.runOnUiThread { app.inSettings = true }
         shows("Not connected"); rule.onNodeWithText("GitHub").performClick()

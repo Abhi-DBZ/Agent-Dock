@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,34 +88,14 @@ fun AppScreen() {
     val setup by app.linux.setup.collectAsState()
     var crash by remember { mutableStateOf(app.takeCrash()) }
 
-    val terminal = app.terminal
-    val chat = app.chat
-    when {
-        terminal != null -> TerminalScreen(terminal, onSwitch = { app.terminal = it }, onBack = {
-            if (terminal.ended.value) app.sessions.close(terminal)
-            app.terminal = null
-        })
-        app.page != null -> when (val p = app.page!!) {
-            AgentApp.Page.Tasks -> TasksScreen { app.page = null }
-            is AgentApp.Page.GitHub -> GitHubScreen(p.project) { app.page = null }
-            is AgentApp.Page.Web -> WebPage(p.dir, p.name) { app.page = null }
-        }
-        app.inSettings -> SettingsScreen(onBack = { app.inSettings = false }, onOpen = { app.terminal = it })
-        chat != null -> key(chat) {
-            val switch = { next: Chat -> if (next !== chat) { app.chats.leave(chat); app.chat = next } }
-            val back = { app.chats.leave(chat); app.chat = null }
-            if (!Chats.isQuick(chat.project)) ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back)
-            else HomeMenu(chat, switch, onTerminal = { app.terminal = it }, onProjects = { back(); app.inProjects = true },
-                onSettings = { app.inSettings = true }) { menu, newProject ->
-                ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back, onMenu = menu, onNewProject = newProject)
-            }
-        }
-        setup is Setup.Ready && app.inProjects ->
-            ProjectsScreen(onChat = { app.chat = it }, onOpen = { app.terminal = it }, onBack = { app.inProjects = false })
-        // Read again: a removal may have begun since this was drawn.
-        setup is Setup.Ready -> LaunchedEffect(Unit) { if (app.linux.setup.value is Setup.Ready) app.chat = app.chats.quick() }
-        else -> SetupScreen(setup, onOpen = { app.terminal = it })
-    }
+    // What to show is written down first, so a page that is leaving is still drawn as it was.
+    val chosen: Showing = app.terminal?.let { Showing.Terminal(it) } ?: app.page?.let { Showing.Extra(it) } ?: if (app.inSettings) Showing.Settings
+        else app.chat?.let { Showing.Talk(it) } ?: if (setup !is Setup.Ready) Showing.Install else if (app.inProjects) Showing.Projects else Showing.Start
+    AnimatedContent(chosen, Modifier.fillMaxSize(), transitionSpec = {
+        val from = initialState
+        val to = targetState
+        if (from is Showing.Terminal || to is Showing.Terminal || to == Showing.Start) AT_ONCE else turn(if (from.depth == to.depth) null else to.depth > from.depth)
+    }, contentKey = { if (it is Showing.Terminal) "terminal" else it }, label = "screen") { Show(it) }
 
     val update by app.updates.state.collectAsState()
     val hidden by app.updates.hidden.collectAsState()
@@ -131,6 +111,54 @@ fun AppScreen() {
             confirmButton = { TextButton(onClick = { ctx.copy(text); crash = null }) { Text("Copy details") } },
             dismissButton = { TextButton(onClick = { crash = null }) { Text("Close") } },
         )
+    }
+}
+
+/** One screen. [depth] tells whether going to it is a step forward or back. */
+private sealed class Showing(val depth: Int) {
+    /** Nothing yet: a new chat is about to open. */
+    data object Start : Showing(0)
+    data object Install : Showing(0)
+    data class Talk(val chat: Chat) : Showing(if (Chats.isQuick(chat.project)) 0 else 2)
+    data object Projects : Showing(1)
+    data object Settings : Showing(3)
+    data class Extra(val page: AgentApp.Page) : Showing(4)
+    data class Terminal(val session: Session) : Showing(5)
+}
+
+@Composable
+private fun Show(screen: Showing) {
+    val app = LocalContext.current.app
+    when (screen) {
+        is Showing.Terminal -> TerminalScreen(screen.session, onSwitch = { app.terminal = it }, onBack = {
+            if (screen.session.ended.value) app.sessions.close(screen.session)
+            app.terminal = null
+        })
+        is Showing.Extra -> when (val p = screen.page) {
+            AgentApp.Page.Tasks -> TasksScreen { app.page = null }
+            is AgentApp.Page.GitHub -> GitHubScreen(p.project) { app.page = null }
+            is AgentApp.Page.Web -> WebPage(p.dir, p.name) { app.page = null }
+        }
+        Showing.Settings -> SettingsScreen(onBack = { app.inSettings = false }, onOpen = { app.terminal = it })
+        is Showing.Talk -> {
+            val chat = screen.chat
+            val switch = { next: Chat -> if (next !== chat) { app.chats.leave(chat); app.chat = next } }
+            val back = { app.chats.leave(chat); app.chat = null }
+            if (!Chats.isQuick(chat.project)) ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back)
+            else HomeMenu(chat, switch, onTerminal = { app.terminal = it }, onProjects = { back(); app.inProjects = true },
+                onSettings = { app.inSettings = true }) { menu, newProject ->
+                ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back, onMenu = menu, onNewProject = newProject)
+            }
+        }
+        Showing.Projects -> ProjectsScreen(onChat = { app.chat = it }, onOpen = { app.terminal = it }, onBack = { app.inProjects = false })
+        // Read again: a removal may have begun since this was drawn.
+        Showing.Start -> LaunchedEffect(Unit) { if (app.linux.setup.value is Setup.Ready) app.chat = app.chats.quick() }
+        Showing.Install -> {
+            val now by app.linux.setup.collectAsState()
+            var last by remember { mutableStateOf(now) }
+            if (now !is Setup.Ready) last = now
+            SetupScreen(last, onOpen = { app.terminal = it })
+        }
     }
 }
 

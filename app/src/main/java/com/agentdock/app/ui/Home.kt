@@ -127,7 +127,7 @@ fun HomeMenu(
                     }
                     items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
-                        ChatRow(p, current, acting, dots = true) { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }
+                        Box(Modifier.animateItem()) { ChatRow(p, current, acting, dots = true) { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) } }
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)

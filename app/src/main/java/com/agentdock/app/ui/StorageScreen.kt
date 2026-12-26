@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -42,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -93,27 +93,23 @@ fun StorageScreen(sizes: Map<Part, Long>?, onBack: () -> Unit, onRemoving: () ->
             }
         },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            PARTS.forEachIndexed { i, about ->
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+            PARTS.forEach { about ->
                 val size = sizes?.get(about.part)
                 val on = all || about.part in picked
                 val enabled = size != null && (about.part == Part.LINUX || size > 0 && !all)
-                val top = if (i == 0) 20.dp else 0.dp
-                val bottom = if (i == PARTS.lastIndex) 20.dp else 0.dp
                 val cs = MaterialTheme.colorScheme
-                Surface(shape = RoundedCornerShape(top, top, bottom, bottom), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.toggleable(on, enabled, Role.Checkbox) { picked = if (it) picked + about.part else picked - about.part }
-                        .padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                        RowIcon(about.icon)
-                        Column(Modifier.weight(1f)) {
-                            Text(about.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(if (size == null) "Counting" else if (size == 0L) "Nothing here" else format(size),
-                                style = MaterialTheme.typography.labelLarge, color = cs.primary)
-                            Text(about.use, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            Text("If removed: " + about.without, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        }
-                        Checkbox(on, null, enabled = enabled)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).toggleable(on, enabled, Role.Checkbox) { picked = if (it) picked + about.part else picked - about.part }
+                    .padding(horizontal = 8.dp, vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    IconCircle(about.icon, on)
+                    Column(Modifier.weight(1f)) {
+                        Text(about.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(if (size == null) "Counting" else if (size == 0L) "Nothing here" else format(size),
+                            style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                        Text(about.use, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Text("If removed: " + about.without, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
+                    Checkbox(on, null, enabled = enabled)
                 }
             }
         }

@@ -8,6 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -82,6 +88,32 @@ private fun ColorScheme.pureBlack(): ColorScheme {
     )
 }
 
+private fun ColorScheme.towards(to: ColorScheme, part: Float): ColorScheme {
+    fun mix(a: Color, b: Color) = lerp(a, b, part)
+    return to.copy(
+        primary = mix(primary, to.primary), onPrimary = mix(onPrimary, to.onPrimary), primaryContainer = mix(primaryContainer, to.primaryContainer), onPrimaryContainer = mix(onPrimaryContainer, to.onPrimaryContainer),
+        inversePrimary = mix(inversePrimary, to.inversePrimary), secondary = mix(secondary, to.secondary), onSecondary = mix(onSecondary, to.onSecondary), secondaryContainer = mix(secondaryContainer, to.secondaryContainer),
+        onSecondaryContainer = mix(onSecondaryContainer, to.onSecondaryContainer), tertiary = mix(tertiary, to.tertiary), onTertiary = mix(onTertiary, to.onTertiary), tertiaryContainer = mix(tertiaryContainer, to.tertiaryContainer),
+        onTertiaryContainer = mix(onTertiaryContainer, to.onTertiaryContainer), background = mix(background, to.background), onBackground = mix(onBackground, to.onBackground), surface = mix(surface, to.surface),
+        onSurface = mix(onSurface, to.onSurface), surfaceVariant = mix(surfaceVariant, to.surfaceVariant), onSurfaceVariant = mix(onSurfaceVariant, to.onSurfaceVariant), surfaceTint = mix(surfaceTint, to.surfaceTint),
+        inverseSurface = mix(inverseSurface, to.inverseSurface), inverseOnSurface = mix(inverseOnSurface, to.inverseOnSurface), error = mix(error, to.error), onError = mix(onError, to.onError),
+        errorContainer = mix(errorContainer, to.errorContainer), onErrorContainer = mix(onErrorContainer, to.onErrorContainer), outline = mix(outline, to.outline), outlineVariant = mix(outlineVariant, to.outlineVariant),
+        surfaceBright = mix(surfaceBright, to.surfaceBright), surfaceDim = mix(surfaceDim, to.surfaceDim), surfaceContainerLowest = mix(surfaceContainerLowest, to.surfaceContainerLowest), surfaceContainerLow = mix(surfaceContainerLow, to.surfaceContainerLow),
+        surfaceContainer = mix(surfaceContainer, to.surfaceContainer), surfaceContainerHigh = mix(surfaceContainerHigh, to.surfaceContainerHigh), surfaceContainerHighest = mix(surfaceContainerHighest, to.surfaceContainerHighest),
+    )
+}
+
+/** Goes over to a newly chosen look in a moment instead of at once. */
+@Composable
+private fun eased(to: ColorScheme): ColorScheme {
+    var now by remember { mutableStateOf(to) }
+    LaunchedEffect(to) {
+        val from = now
+        if (from !== to) { animate(0f, 1f, animationSpec = tween(280)) { part, _ -> now = from.towards(to, part) }; now = to }
+    }
+    return now
+}
+
 @Composable
 fun AgentTheme(settings: Settings, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
@@ -94,20 +126,23 @@ fun AgentTheme(settings: Settings, content: @Composable () -> Unit) {
         Settings.MODE_DARK -> true
         else -> isSystemInDarkTheme()
     }
-    var scheme = when {
-        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        else -> com.materialkolor.dynamicColorScheme(seedColor = Color(seed), isDark = dark, isAmoled = false,
-            style = if (seed == MONOCHROME.toInt()) PaletteStyle.Monochrome else PaletteStyle.TonalSpot)
+    val scheme = remember(ctx, dark, black, dynamic, seed) {
+        var scheme = when {
+            dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+            else -> com.materialkolor.dynamicColorScheme(seedColor = Color(seed), isDark = dark, isAmoled = false,
+                style = if (seed == MONOCHROME.toInt()) PaletteStyle.Monochrome else PaletteStyle.TonalSpot)
+        }
+        if (!(dynamic && Build.VERSION.SDK_INT >= 31) && seed == CLAUDE.toInt()) scheme = scheme.claude(dark)
+        if (dark && black) scheme = scheme.pureBlack()
+        scheme
     }
-    if (!(dynamic && Build.VERSION.SDK_INT >= 31) && seed == CLAUDE.toInt()) scheme = scheme.claude(dark)
-    if (dark && black) scheme = scheme.pureBlack()
     // The clock and the battery sign follow the app's own light or dark, also when that changes while it is open.
     val view = LocalView.current
     SideEffect {
         val window = (ctx as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = eased(scheme), content = content)
 }
 
 fun colourName(seed: Int) = APP_COLOURS.firstOrNull { it.second == seed }?.first ?: "Custom"

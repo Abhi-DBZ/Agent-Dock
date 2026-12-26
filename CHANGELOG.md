@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11
+
+- A new app icon: a little robot with a command prompt as its face. The notification sign and themed icons match
+- The pages inside Settings now look like the first one, and every line says what it does or how it is set
+- Search in Settings: finds any setting on any page, and you can change it right there
+- Small, calm movements: pages slide, new messages fade in, switches and numbers react, and a new colour or theme blends in. Android's "Remove animations" turns them off
+
 ## v0.10
 
 - New Settings: a short first page that shows how things stand, and a small page behind each line

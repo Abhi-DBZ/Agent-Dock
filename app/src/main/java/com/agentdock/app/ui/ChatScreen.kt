@@ -14,7 +14,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,7 +88,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
@@ -129,6 +137,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,6 +146,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -251,17 +261,17 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state) }
                 if (turn.isNotEmpty()) item("changed") { Changed(turn) { sheet = "changes" } }
                 items(state.items.asReversed(), key = { it.key }) { item ->
-                    Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier) {
+                    // Only new messages fade in. Growing text must not make the others slide about.
+                    Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
                         Message(item, onSignIn = { onTerminal(app.sessions.login()) }, onHold = { held = item }, chat)
                     }
                 }
             } }
-            if (scrolledUp) SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), shape = CircleShape) {
-                Icon(Icons.Outlined.ArrowDownward, "Newest message")
+            androidx.compose.animation.AnimatedVisibility(scrolledUp, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
+                SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } }, shape = CircleShape) { Icon(Icons.Outlined.ArrowDownward, "Newest message") }
             }
         } }
-        state.asks.firstOrNull()?.let { ChatText { AskCard(it, chat) } }
+        state.asks.firstOrNull()?.let { key(it.id) { Appear(grow = true) { ChatText { AskCard(it, chat) } } } }
         Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop, insert, onInserted = { insert = null }, onPrompts = { sheet = "prompts" }) { text, photos ->
             chat.send(text, photos.map { it.jpeg })
             scope.launch { list.scrollToItem(0) }
@@ -375,10 +385,10 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, onType: () -> Unit, onNew
         }
         else Text("Claude can read, write and run files in ${chat.project}.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-        if (saved.isNotEmpty()) {
+        if (saved.isNotEmpty()) Appear { Column {
             Text("Recent chats", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 24.dp, bottom = 4.dp))
             saved.forEach { p -> ChatRow(p, current = false, acting, dots = false, showProject = quick) { onSwitch(app.chats.past(p.project, p.id)) } }
-        }
+        } }
     }
     ChatDialogs(acting, chat, onSwitch, onChanged)
 }
@@ -387,7 +397,8 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, onType: () -> Unit, onNew
 @Composable
 private fun Start(icon: ImageVector, title: String, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(modifier.clip(CircleShape).background(cs.surfaceContainerHigh).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+    val source = remember { MutableInteractionSource() }
+    Row(modifier.press(source).clip(CircleShape).background(cs.surfaceContainerHigh).clickable(source, LocalIndication.current, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
         Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(20.dp), tint = cs.primary)
         Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -498,7 +509,8 @@ private fun Expandable(icon: ImageVector, title: String, live: Boolean, failed: 
             else Icon(if (failed) Icons.Outlined.ErrorOutline else icon, if (failed) "Didn't work" else null, Modifier.size(18.dp), tint = if (failed) cs.error else cs.onSurfaceVariant)
             Text(title, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = cs.outline)
+            val turned by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp).rotate(turned), tint = cs.outline)
         }
         if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) { content() }
     }
@@ -756,7 +768,8 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
     // Something shared by another app goes into the box, ready to be sent.
     val shared = ctx.app.shared
     LaunchedEffect(shared) {
-        if (shared == null) return@LaunchedEffect
+        // Not for a chat that is just leaving the screen.
+        if (shared == null || ctx.app.chat !== chat) return@LaunchedEffect
         ctx.app.shared = null
         if (shared.text.isNotBlank()) field.setTextAndPlaceCursorAtEnd(listOf(field.text.toString(), shared.text).filter { it.isNotBlank() }.joinToString("\n"))
         val (pictures, others) = shared.files.partition { ctx.contentResolver.getType(it)?.startsWith("image/") == true }
@@ -848,13 +861,13 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         }
                     }
                     IconButton(onClick = { speak() }) { Icon(Icons.Outlined.Mic, "Speak", tint = cs.onSurfaceVariant) }
-                    if (state.busy && !ready) FilledIconButton(onClick = onStop) { Icon(Icons.Outlined.Stop, "Stop") }
-                    else FilledIconButton(onClick = {
+                    val stops = state.busy && !ready
+                    FilledIconButton(onClick = if (stops) onStop else ({
                         val p = photos
                         val all = if (files.isEmpty()) text else (text.trim() + "\n\nAttached files:\n" + files.joinToString("\n") { "- $it" }).trim()
                         field.clearText(); photos = emptyList(); files = emptyList(); onSend(all, p)
-                    }, enabled = ready) {
-                        Icon(Icons.Outlined.ArrowUpward, "Send")
+                    }), enabled = stops || ready) {
+                        Crossfade(stops, animationSpec = tween(160), label = "send") { if (it) Icon(Icons.Outlined.Stop, "Stop") else Icon(Icons.Outlined.ArrowUpward, "Send") }
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
