@@ -38,6 +38,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -149,6 +150,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -257,7 +259,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             onChanges = { sheet = "changes" }, onSave = if (named) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null)
         CompositionLocalProvider(LocalFile provides files) { Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
-            else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true) {
+            else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state) }
                 if (turn.isNotEmpty()) item("changed") { Changed(turn) { sheet = "changes" } }
                 items(state.items.asReversed(), key = { it.key }) { item ->
@@ -267,6 +269,9 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                     }
                 }
             } }
+            // Whatever scrolls up fades out under the header instead of being cut off.
+            val back = MaterialTheme.colorScheme.surface
+            Box(Modifier.fillMaxWidth().height(20.dp).background(Brush.verticalGradient(listOf(back, back.copy(alpha = 0f)))))
             androidx.compose.animation.AnimatedVisibility(scrolledUp, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
                 SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } }, shape = CircleShape) { Icon(Icons.Outlined.ArrowDownward, "Newest message") }
             }
@@ -343,14 +348,20 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
                     onFind: (() -> Unit)?, onFiles: () -> Unit, onGitHub: () -> Unit, onChanges: () -> Unit, onSave: (() -> Unit)?, onMove: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Menu") }
-        else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = onRename != null, onClickLabel = "Rename chat") { onRename?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp)) {
+    // The same shape, width and colour as the message box at the bottom.
+    Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp).fillMaxWidth().height(60.dp).clip(RoundedCornerShape(26.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton(onClick = onMenu ?: onBack, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
+            if (onMenu != null) Icon(Icons.Outlined.Menu, "Menu") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+        }
+        Column(Modifier.weight(1f).padding(start = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = onRename != null, onClickLabel = "Rename chat") { onRename?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val status = if (state.asks.isNotEmpty()) "Waiting for you" else if (state.busy) "Working" else "Ready"
-            Text(if (project == null) status else "$status, $project", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall, color = if (state.busy) cs.primary else cs.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Doing.of(state, false)?.let { Box(Modifier.padding(end = 6.dp).size(8.dp).background(Color(it.colour), CircleShape)) }
+                Text(if (project == null) status else "$status, $project", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
         }
         IconButton(onClick = onNew) { Icon(Icons.Outlined.AddComment, "New chat") }
         if (onMenu == null) IconButton(onClick = onPast) { Icon(Icons.Outlined.History, "Past chats") }

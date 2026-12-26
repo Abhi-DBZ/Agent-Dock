@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.12
+
+- The top of a chat is now a rounded bar like the message box, in the colours of your theme. A dot shows when Claude works or waits for you, and messages fade out softly under it
+- The robot in the app icon is a little smaller, so it sits better in round icons
+
 ## v0.11
 
 - A new app icon: a little robot with a command prompt as its face. The notification sign and themed icons match
