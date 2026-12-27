@@ -405,6 +405,7 @@ class Chats(
         if (before.busy != now.busy) onBusy()
         if (_open.value[chat.project] !== chat) return
         if (pushed(before, now)) onPushed(chat)
+        if (now.limits !== before.limits && !now.limits.isNullOrEmpty()) settings.setLimits(now.limits)
         val finished = before.busy && !now.busy
         if (now.busy && !before.busy) seen(chat.id)
         if (finished && onScreen() !== chat) { _done.update { it + chat.id }; leave(chat) }
@@ -468,7 +469,7 @@ class Chats(
 
     private fun list(files: List<Pair<String, File>>, limit: Int = Int.MAX_VALUE, first: Set<String> = emptySet()) = files.map { Triple(it.first, it.second, it.second.lastModified()) }
         .sortedByDescending { it.third }.sortedByDescending { it.second.name.removeSuffix(".jsonl") in first }.asSequence()
-        .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), renamed(f) ?: it, time) } }.take(limit).toList()
+        .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), renamed(f) ?: it, time) } }.take(limit).toList().also { keepTitles() }
 
     /** Chats among [from] with [query] in their name or in what was written. Reads files: not for the main thread. */
     fun search(from: List<PastChat>, query: String): List<PastChat> = from.filter { p ->
@@ -476,16 +477,35 @@ class Chats(
             query.length > 2 && runCatching { mentions(File(linux.chatFolder(p.project), "${p.id}.jsonl"), query) }.getOrDefault(false)
     }
 
-    private class Known(val time: Long, val size: Long, val title: String?)
-    private val titles = ConcurrentHashMap<String, Known>()
+    private val titles by lazy {
+        val known = ConcurrentHashMap<String, Heading>()
+        runCatching { JSONObject(settings.titles).let { o -> o.keys().forEach { k -> known[k] = Heading.of(o.getJSONObject(k)) } } }
+        known
+    }
+    @Volatile private var learned = false
 
-    /** [title], read again only when the file has changed. */
+    /** A saved chat's own title, or null when nobody wrote in it. Only what was added since the last look is read. */
     fun titleOf(f: File): String? {
         val time = f.lastModified()
         val size = f.length()
-        titles[f.path]?.let { if (it.time == time && it.size == size) return it.title }
-        return title(f).also { titles[f.path] = Known(time, size, it) }
+        val old = titles[f.path]
+        if (old != null && old.time == time && old.size == size) return old.title
+        return (runCatching { Heading.read(f, old, time, size) }.getOrNull() ?: return null).also { titles[f.path] = it; learned = true }.title
     }
+
+    /** Remembers the titles for the next start of the app. */
+    private fun keepTitles() {
+        if (!learned) return
+        learned = false
+        settings.titles = JSONObject().apply { titles.forEach { (k, v) -> if (File(k).isFile) put(k, v.json()) else titles.remove(k) } }.toString()
+    }
+
+    private val _all = MutableStateFlow<List<PastChat>?>(null)
+    /** Every saved chat, newest first, as of the last [refresh]; null before the first one. */
+    val all: StateFlow<List<PastChat>?> = _all
+
+    /** Brings [all] up to date. Reads files: not for the main thread. */
+    @Synchronized fun refresh() { _all.value = recent() }
 
     fun title(chat: Chat): String? = renamed(chat.file) ?: chat.file.takeIf { it.isFile }?.let(::titleOf)
 
@@ -495,7 +515,10 @@ class Chats(
     fun rename(project: String, id: String, name: String) {
         val f = nameFile(File(linux.chatFolder(project), "$id.jsonl"))
         val clean = name.replace(Regex("\\s+"), " ").trim().take(80)
-        if (clean.isEmpty()) f.delete() else { f.parentFile?.mkdirs(); f.writeText(clean) }
+        if (clean.isEmpty()) f.delete() else {
+            f.parentFile?.mkdirs(); f.writeText(clean)
+            _all.update { l -> l?.map { if (it.id == id) PastChat(it.project, id, clean, it.time) else it } }
+        }
     }
 
     /** The name is kept beside the chat, because Claude Code may be writing to the chat's own file. */
@@ -505,6 +528,7 @@ class Chats(
 
     fun delete(project: String, id: String) {
         close(project, id)
+        _all.update { l -> l?.filterNot { it.id == id } }
         if (id in settings.pinned.value) settings.setPinned(settings.pinned.value - id)
         if (isQuick(project)) { linux.deleteProject(project); return }
         val dir = linux.chatFolder(project)
@@ -551,20 +575,6 @@ class Chats(
         fun isQuick(project: String) = QUICK_NAME.matches(project)
 
         /** A saved chat's own title, else the start of its first message; null when nobody wrote in it. */
-        fun title(f: File): String? = runCatching {
-            var given: String? = null
-            var made: String? = null
-            var first: String? = null
-            f.useLines { lines ->
-                for (l in lines) when {
-                    l.contains("\"custom-title\"") -> JSONObject(l).let { if (it.str("type") == "custom-title") given = it.str("customTitle") }
-                    l.contains("\"ai-title\"") -> JSONObject(l).let { if (it.str("type") == "ai-title") made = it.str("aiTitle") }
-                    first == null && l.contains("\"user\"") -> JSONObject(l).let {
-                        if (it.str("type") == "user" && !it.optBoolean("isMeta") && !it.optBoolean("isSidechain")) first = ChatLog.typed(it)?.let { (t, _) -> t.ifEmpty { "Photo" } }
-                    }
-                }
-            }
-            if (first == null) null else (given?.ifBlank { null } ?: made?.ifBlank { null } ?: first)?.lineSequence()?.firstOrNull()?.take(80)
-        }.getOrNull()
+        fun title(f: File): String? = runCatching { Heading.read(f, null).title }.getOrNull()
     }
 }

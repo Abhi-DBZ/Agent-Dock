@@ -6,7 +6,9 @@ import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -120,6 +122,14 @@ class ScreensTest {
     private fun shows(text: String) {
         rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
+    }
+
+    /** The one on the screen: the closed side menu has the same chats ready. */
+    private fun seen(text: String): SemanticsNodeInteraction {
+        val all = rule.onAllNodesWithText(text)
+        fun here() = all.fetchSemanticsNodes().indices.filter { all[it].isDisplayed() }
+        rule.waitUntil(10_000) { here().size == 1 }
+        return all[here().single()]
     }
 
     private fun picture(name: String) {
@@ -253,7 +263,7 @@ class ScreensTest {
         val claude = com.agentdock.app.ui.APP_COLOURS.first { it.first == "Claude" }.second
         val mono = com.agentdock.app.ui.APP_COLOURS.first { it.first == "Monochrome" }.second
         shows("Portfolio page")
-        rule.onNodeWithText("Portfolio page").performClick()
+        seen("Portfolio page").performClick()
         shows("Your page is ready")
         for ((name, colour, mode) in listOf(Triple("claude-light", claude, 1), Triple("claude-dark", claude, 2), Triple("mono-light", mono, 1), Triple("mono-dark", mono, 2))) {
             rule.runOnUiThread { app.settings.setSeedColor(colour); app.settings.setThemeMode(mode) }
@@ -272,7 +282,7 @@ class ScreensTest {
 
     @Test fun reopensAPastChat() {
         shows("Portfolio page")
-        rule.onNodeWithText("Portfolio page").performClick()
+        seen("Portfolio page").performClick()
         shows("Your page is ready"); picture("7-past-chat")
         rule.onNodeWithText("Changed style.css", substring = true).performClick()
         rule.waitForIdle(); picture("8-details")
@@ -327,7 +337,7 @@ class ScreensTest {
 
     @Test fun renamesAChatAndChangesItsTextSize() {
         shows("Portfolio page")
-        rule.onNodeWithText("Portfolio page").performClick()
+        seen("Portfolio page").performClick()
         shows("Your page is ready")
         val saved = File(app.linux.chatFolder("my-website"), "old.jsonl")
         val before = saved.readText()
@@ -378,6 +388,16 @@ class ScreensTest {
         assertEquals("the next chat starts with it", "xhigh", app.settings.chatEffort)
     }
 
+    @Test fun hasTheMenuReadyBeforeItOpens() {
+        shows("New project")
+        rule.waitUntil(10_000) { app.chats.all.value?.map { it.title } == listOf("Portfolio page") && app.settings.limits.value.size == 3 }
+        val later = System.currentTimeMillis() + 3_600_000
+        app.settings.setLimits(listOf(com.agentdock.app.chat.Limit("5-hour limit", 9, later), com.agentdock.app.chat.Limit("Weekly limit", 5, later - 7_200_000), com.agentdock.app.chat.Limit("Other", 1, null)))
+        val again = com.agentdock.app.data.Settings(app)
+        assertEquals("one that has started again is not shown", listOf("5-hour limit", "Other"), again.limits.value.map { it.name })
+        assertTrue("names are remembered", JSONObject(again.titles).let { o -> o.keys().asSequence().any { o.getJSONObject(it).getString("title") == "Portfolio page" } })
+    }
+
     @Test fun showsUsageInTheSideMenu() {
         shows("New project")
         rule.onNodeWithContentDescription("Menu").performClick()
@@ -400,7 +420,7 @@ class ScreensTest {
         first.allow(first.state.value.asks.first())
         shows("Finished, "); picture("24-finished-dot")
         assertEquals(setOf(first.id), app.chats.done.value)
-        rule.onNodeWithText("Hello file").performClick()
+        seen("Hello file").performClick()
         shows("Your page is ready")
         rule.waitUntil(5_000) { app.chats.done.value.isEmpty() }
         rule.runOnUiThread { app.chats.close(app.chat!!.project) }
@@ -456,18 +476,18 @@ class ScreensTest {
 
     @Test fun holdsAChatOnTheFirstScreen() {
         shows("Portfolio page")
-        rule.onNodeWithText("Portfolio page").performTouchInput { longClick() }
+        seen("Portfolio page").performTouchInput { longClick() }
         shows("Pin to top"); picture("44-hold")
         rule.onNodeWithText("Pin to top").performClick()
         rule.waitUntil(5_000) { app.settings.pinned.value == setOf("old") }
-        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().size == 1 }
-        rule.onNodeWithText("Portfolio page").performTouchInput { longClick() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Pinned").fetchSemanticsNodes().isNotEmpty() }
+        seen("Portfolio page").performTouchInput { longClick() }
         shows("Rename"); rule.onNodeWithText("Rename").performClick()
         shows("Leave it empty")
         rule.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("My site")
         rule.onNodeWithText("Save").performClick()
         shows("My site")
-        rule.onNodeWithText("My site").performTouchInput { longClick() }
+        seen("My site").performTouchInput { longClick() }
         shows("Delete chat"); rule.onNodeWithText("Delete chat").performClick()
         shows("Files in my-website stay."); rule.onNodeWithText("Delete").performClick()
         gone("My site")
@@ -489,7 +509,7 @@ class ScreensTest {
     }
 
     @Test fun findsInAChatAndActsOnAMessage() {
-        shows("Portfolio page"); rule.onNodeWithText("Portfolio page").performClick()
+        shows("Portfolio page"); seen("Portfolio page").performClick()
         shows("Your page is ready")
         val mine = app.chat!!.state.value.items.filterIsInstance<com.agentdock.app.chat.UserItem>().last().text
         rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Find in chat").performClick()

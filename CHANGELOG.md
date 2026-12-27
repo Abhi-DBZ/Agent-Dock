@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.12.1
+
+- The side menu is there at once: your chats and usage limits show what was last known, and newer numbers follow by themselves. Before, long chats were read from start to end each time
+
 ## v0.12
 
 - The top of a chat is now a rounded bar like the message box, in the colours of your theme. A dot shows when Claude works or waits for you, and messages fade out softly under it

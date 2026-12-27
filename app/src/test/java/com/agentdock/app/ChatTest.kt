@@ -4,6 +4,7 @@ import com.agentdock.app.chat.Block
 import com.agentdock.app.chat.ChatLog
 import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.Doing
+import com.agentdock.app.chat.Heading
 import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Markdown
@@ -295,6 +296,28 @@ class ChatTest {
         assertEquals(listOf("file-BBB"), (items[1] as ToolItem).pictures)
         assertEquals(listOf(Block.Para("See:"), Block.Image("A cat", "/root/my cat.png")), Markdown.parse("See:\n![A cat](/root/my cat.png)"))
         assertTrue(Markdown.parse("Text with ![x](y.png) inside").single() is Block.Para)
+    }
+
+    @Test fun readsOnlyWhatWasAddedToAChat() {
+        val f = File.createTempFile("chat", ".jsonl")
+        val hello = """{"type":"user","message":{"role":"user","content":"Hello thère"}}"""
+        f.writeText(hello)
+        val a = Heading.read(f, null)
+        assertEquals("a last line without an end counts too", "Hello thère", a.title)
+        f.appendText("\n" + """{"type":"ai-title","aiTitle":"Gree""")
+        val b = Heading.read(f, a)
+        assertEquals("half a line changes nothing", "Hello thère", b.title)
+        f.appendText("""tings"}""" + "\n")
+        val c = Heading.of(JSONObject(Heading.read(f, b).json().toString()))
+        assertEquals("Greetings", c.title)
+        // What was read is not looked at again: here it is made unreadable, with the line ends kept.
+        val bytes = f.readBytes()
+        f.writeBytes(ByteArray(bytes.size) { if (bytes[it] == 10.toByte()) 10 else 'x'.code.toByte() } + """{"type":"custom-title","customTitle":"Mine"}""".toByteArray())
+        assertEquals("Mine", Heading.read(f, c).title)
+        assertNull("read as a whole, nobody wrote in it", Heading.read(f, null).title)
+        f.writeText(hello)
+        assertEquals("a shorter file is read anew", "Hello thère", Heading.read(f, c).title)
+        f.delete()
     }
 
     @Test fun looksOnlyInWhatWasWritten() {

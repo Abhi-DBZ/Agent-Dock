@@ -1,9 +1,11 @@
 package com.agentdock.app.data
 
 import android.content.Context
+import com.agentdock.app.chat.Limit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
+import org.json.JSONObject
 
 /** App preferences, exposed as StateFlows for Compose. */
 class Settings(context: Context) {
@@ -72,6 +74,21 @@ class Settings(context: Context) {
     }.orEmpty())
     val prompts: StateFlow<List<String>> = _prompts
     fun setPrompts(v: List<String>) { _prompts.value = v; prefs.edit().putString("prompts", JSONArray(v).toString()).apply() }
+
+    /** The names of saved chats, as [com.agentdock.app.chat.Chats] left them. */
+    var titles: String
+        get() = prefs.getString("titles", null) ?: "{}"
+        set(v) = prefs.edit().putString("titles", v).apply()
+
+    /** The account's limits as they were last seen, to show until newer ones arrive. One that has started again since is left out. */
+    private val _limits = MutableStateFlow(prefs.getString("limits", null)?.let { t ->
+        runCatching { JSONArray(t).let { a -> (0 until a.length()).map(a::getJSONObject) }.map { Limit(it.getString("name"), it.getInt("percent"), if (it.has("resets")) it.getLong("resets") else null) } }.getOrNull()
+    }.orEmpty().filter { it.resets == null || it.resets > System.currentTimeMillis() })
+    val limits: StateFlow<List<Limit>> = _limits
+    fun setLimits(v: List<Limit>) {
+        _limits.value = v
+        prefs.edit().putString("limits", JSONArray(v.map { JSONObject().put("name", it.name).put("percent", it.percent).put("resets", it.resets) }).toString()).apply()
+    }
 
     // Privacy
     private val _lock = bool("lock", false)

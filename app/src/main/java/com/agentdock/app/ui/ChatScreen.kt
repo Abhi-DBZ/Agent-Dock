@@ -224,7 +224,8 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     var at by remember { mutableStateOf(0) }
     val hits = remember(state.items, find) { find?.takeIf { it.isNotBlank() }?.let { q -> state.items.filter { written(it)?.contains(q, ignoreCase = true) == true }.map { it.key }.asReversed() }.orEmpty() }
     var sheet by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf<List<PastChat>>(emptyList()) }
+    // Starts with what is known already, and is looked up again below.
+    var saved by remember { mutableStateOf(app.chats.all.value.orEmpty().filter { it.id != chat.id && (quick || it.project == chat.project) }) }
     var reload by remember { mutableStateOf(0) }
     val list = rememberLazyListState()
     LaunchedEffect(chat) { chat.open() }
@@ -265,7 +266,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                 items(state.items.asReversed(), key = { it.key }) { item ->
                     // Only new messages fade in. Growing text must not make the others slide about.
                     Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
-                        Message(item, onSignIn = { onTerminal(app.sessions.login()) }, onHold = { held = item }, chat)
+                        Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onHold = { held = item }, chat)
                     }
                 }
             } }

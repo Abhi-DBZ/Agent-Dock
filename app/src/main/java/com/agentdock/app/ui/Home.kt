@@ -81,16 +81,20 @@ fun HomeMenu(
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val open by app.chats.open.collectAsState()
-    var chats by remember { mutableStateOf<List<PastChat>>(emptyList()) }
+    val saved by app.chats.all.collectAsState()
+    val chats = saved.orEmpty()
     var reload by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     val acting = remember { ChatActions() }
     val showing = drawer.targetValue == DrawerValue.Open
     val state by chat.state.collectAsState()
     var usage by remember { mutableStateOf(false) }
-    LaunchedEffect(showing, chat) { if (showing) chat.askUsage() }
+    // Asked for as soon as the chat is ready, and again whenever the menu opens. Until then it shows what was seen last.
+    LaunchedEffect(showing, chat, state.loading) { if (!state.loading && (showing || state.limits == null)) chat.askUsage() }
+    val seen by app.settings.limits.collectAsState()
+    val limits = seen.ifEmpty { state.limits }
     val done by app.chats.done.collectAsState()
-    LaunchedEffect(showing, reload, open, done) { if (showing) chats = withContext(Dispatchers.IO) { app.chats.recent() } }
+    LaunchedEffect(showing, reload, open, done, state.busy) { withContext(Dispatchers.IO) { app.chats.refresh() } } // Also before the menu opens, so it is never empty at first.
     val pinned by app.settings.pinned.collectAsState()
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -117,7 +121,7 @@ fun HomeMenu(
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (searching) SearchField(query, { query = it }, Modifier.weight(1f)) { query = ""; searching = false }
                     else {
-                        Text(if (chats.isEmpty()) "Your chats show up here" else "Chats", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (saved?.isEmpty() == true) "Your chats show up here" else "Chats", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (chats.size > 1) IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search chats", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
@@ -133,7 +137,7 @@ fun HomeMenu(
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 4.dp).clip(RoundedCornerShape(16.dp))
                     .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    UsageList(state.limits, short = true)
+                    UsageList(limits, short = true)
                 }
                 MenuRow(Icons.Outlined.Settings, "Settings", if (releaseOf(update) != null) "Update ready" else null, onSettings)
                 Spacer(Modifier.height(4.dp))
@@ -148,7 +152,7 @@ fun HomeMenu(
         onDismissRequest = { usage = false }, title = { Text("Usage") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(18.dp)) {
-                UsageList(state.limits, short = false)
+                UsageList(limits, short = false)
                 Text("This is for your whole Claude account, so use on other devices counts too.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
