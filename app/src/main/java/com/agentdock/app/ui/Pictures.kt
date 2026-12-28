@@ -73,8 +73,8 @@ private sealed interface Shown { data object Loading : Shown; data object Broken
 
 /** A picture in a chat; tap to see it large. */
 @Composable
-internal fun Picture(file: File, about: String, modifier: Modifier = Modifier, height: Dp = 320.dp) {
-    val shown by produceState<Shown>(Shown.Loading, file.path, file.lastModified()) { value = decode(file, 1400)?.let { Shown.Ready(it) } ?: Shown.Broken }
+internal fun Picture(file: File, about: String, modifier: Modifier = Modifier, height: Dp = 320.dp, sharp: Int = 1400) {
+    val shown by produceState<Shown>(Shown.Loading, file.path, file.lastModified()) { value = decode(file, sharp)?.let { Shown.Ready(it) } ?: Shown.Broken }
     var large by remember { mutableStateOf(false) }
     when (val s = shown) {
         is Shown.Ready -> Image(s.bitmap.asImageBitmap(), about.ifEmpty { "Picture" }, modifier.heightIn(max = height).clip(RoundedCornerShape(14.dp)).clickable { large = true }, contentScale = ContentScale.Fit)

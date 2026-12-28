@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -89,7 +90,8 @@ private fun Blocks(text: String) {
                 modifier = Modifier.padding(top = 4.dp))
             is Block.Para -> Text(styled(b.text), style = type.bodyLarge)
             is Block.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
-                Text(b.marker, style = type.bodyLarge, color = cs.onSurfaceVariant, modifier = Modifier.widthIn(min = 20.dp).padding(end = 6.dp))
+                // Left out of copied text, where it would stand on a line of its own.
+                DisableSelection { Text(b.marker, style = type.bodyLarge, color = cs.onSurfaceVariant, modifier = Modifier.widthIn(min = 20.dp).padding(end = 6.dp)) }
                 Text(styled(b.text), style = type.bodyLarge)
             }
             is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
@@ -118,7 +120,7 @@ fun CodeBox(text: String, lang: String = "") {
     Surface(shape = RoundedCornerShape(14.dp), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(Modifier.padding(start = 14.dp).height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(lang.ifEmpty { "Text" }, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Box(Modifier.weight(1f)) { DisableSelection { Text(lang.ifEmpty { "Text" }, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant) } }
                 IconButton(onClick = { ctx.copy(text); copied = true }) {
                     Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, if (copied) "Copied" else "Copy", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                 }

@@ -55,6 +55,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.foundation.layout.offset
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -108,7 +112,6 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -243,6 +246,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
         val i = state.items.asReversed().indexOfFirst { it.key == hits.getOrNull(at) }
         if (i >= 0) list.scrollToItem(i + if (state.busy && state.asks.isEmpty() || turn.isNotEmpty()) 1 else 0)
     }
+    val answers = remember(state.items, state.busy) { finalTexts(state.items, state.busy) }
     val scrolledUp by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
 
     // Until something was written there is nothing to name.
@@ -266,7 +270,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                 items(state.items.asReversed(), key = { it.key }) { item ->
                     // Only new messages fade in. Growing text must not make the others slide about.
                     Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
-                        Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onHold = { held = item }, chat)
+                        Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
                     }
                 }
             } }
@@ -431,22 +435,35 @@ private fun Pill(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
 
 private fun written(item: Item): String? = when (item) { is UserItem -> item.text; is TextItem -> item.text; else -> null }
 
-/** Holding a message opens what can be done with it. */
-@OptIn(ExperimentalFoundationApi::class)
+/** The keys of the texts that end what Claude had to say to a message. */
+private fun finalTexts(items: List<Item>, busy: Boolean): Set<String> {
+    val found = HashSet<String>()
+    var last = !busy
+    for (i in items.asReversed()) when (i) {
+        is UserItem -> if (!i.queued) last = true
+        is TextItem -> { if (last) found += i.key; last = false }
+        is ToolItem -> last = false
+        else -> Unit
+    }
+    return found
+}
+
+/** Holding text selects it. Tapping one's own message opens what can be done with it; [answer] has buttons for that below. */
 @Composable
-private fun Message(item: Item, onSignIn: () -> Unit, onHold: () -> Unit, chat: Chat) {
+private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, chat: Chat, answer: Boolean) {
     val cs = MaterialTheme.colorScheme
     when (item) {
         is UserItem -> Column(Modifier.fillMaxWidth().padding(start = 48.dp, top = 14.dp, bottom = 10.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
-            item.pictures.forEach { Picture(File(it), "Your picture", height = 200.dp) }
+            if (item.pictures.size <= 3) item.pictures.forEach { Picture(File(it), "Your picture", height = 200.dp) }
+            else LazyRow(Modifier.height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(item.pictures) { Picture(File(it), "Your picture", height = 140.dp, sharp = 500) } }
             if (item.text.isNotEmpty() || item.photos > item.pictures.size) Surface(shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp), color = cs.primaryContainer.copy(alpha = if (item.queued) 0.55f else 1f),
-                modifier = Modifier.clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).combinedClickable(onLongClickLabel = "Message actions", onLongClick = onHold, onClick = {})) {
+                modifier = Modifier.clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).clickable(onClickLabel = "Message actions", onClick = onActions)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     if (item.photos > item.pictures.size) Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Image, null, Modifier.size(16.dp), tint = cs.onPrimaryContainer)
                         Text(if (item.photos == 1) " 1 photo" else " ${item.photos} photos", style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer)
                     }
-                    if (item.text.isNotEmpty()) Text(item.text, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
+                    if (item.text.isNotEmpty()) SelectionContainer { Text(item.text, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer) }
                 }
             }
             if (item.queued) Column(horizontalAlignment = Alignment.End) {
@@ -462,10 +479,12 @@ private fun Message(item: Item, onSignIn: () -> Unit, onHold: () -> Unit, chat: 
                 }
             }
         }
-        is TextItem -> MarkdownView(item.text, Modifier.fillMaxWidth().combinedClickable(interactionSource = null, indication = null, onLongClickLabel = "Message actions", onLongClick = onHold, onClick = {})
-            .padding(vertical = 8.dp), selectable = false)
+        is TextItem -> Column(Modifier.fillMaxWidth()) {
+            MarkdownView(item.text, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = if (answer) 0.dp else 8.dp))
+            if (answer) AnswerButtons(item.text)
+        }
         is ThoughtItem -> Expandable(Icons.Outlined.Lightbulb, if (item.live) "Thinking" else "Thought about it", item.live, false) {
-            Text(item.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            SelectionContainer { Text(item.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
         }
         is ToolItem -> Column {
             Step(item)
@@ -473,10 +492,24 @@ private fun Message(item: Item, onSignIn: () -> Unit, onHold: () -> Unit, chat: 
         }
         is NoticeItem -> if (item.error) Surface(shape = RoundedCornerShape(18.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(16.dp)) {
-                Text(item.text, color = cs.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+                SelectionContainer { Text(item.text, color = cs.onErrorContainer, style = MaterialTheme.typography.bodyMedium) }
                 if (item.signIn) Button(onClick = onSignIn, modifier = Modifier.padding(top = 10.dp)) { Text("Sign in") }
             }
         } else Text(item.text, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+    }
+}
+
+/** Copies or shares a whole answer. */
+@Composable
+private fun AnswerButtons(text: String) {
+    val ctx = LocalContext.current
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
+    // The first sign lines up with the text above it.
+    Row(Modifier.offset(x = (-11).dp)) {
+        IconButton(onClick = { ctx.copy(text); copied = true }, Modifier.size(40.dp)) { Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, if (copied) "Copied" else "Copy answer", Modifier.size(18.dp), tint = tint) }
+        IconButton(onClick = { ctx.shareText(text) }, Modifier.size(40.dp)) { Icon(Icons.Outlined.Share, "Share answer", Modifier.size(18.dp), tint = tint) }
     }
 }
 
@@ -660,11 +693,7 @@ private fun MessageSheet(item: Item, onDismiss: () -> Unit, onEdit: (String) -> 
     val ctx = LocalContext.current
     val app = ctx.app
     val text = written(item) ?: return
-    var selecting by remember { mutableStateOf(false) }
-    if (selecting) AlertDialog(onDismissRequest = onDismiss, title = { Text("Select text") },
-        text = { SelectionContainer(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { Text(text) } },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
-    else ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
         @Composable
         fun row(icon: ImageVector, label: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -672,7 +701,6 @@ private fun MessageSheet(item: Item, onDismiss: () -> Unit, onEdit: (String) -> 
         }
         Column(Modifier.padding(bottom = 24.dp)) {
             row(Icons.Outlined.ContentCopy, "Copy") { ctx.copy(text); onDismiss() }
-            row(Icons.Outlined.TextFields, "Select text") { selecting = true }
             row(Icons.Outlined.Share, "Share") { ctx.shareText(text); onDismiss() }
             if (item is UserItem) {
                 row(Icons.Outlined.Edit, "Edit and send again") { onDismiss(); onEdit(text) }
@@ -707,7 +735,8 @@ private fun PromptsSheet(draft: String, onDismiss: () -> Unit, onPick: (String) 
 
 // ---- Writing ----------------------------------------------------------------------------------------------
 
-private const val MAX_PHOTOS = 5
+/** How many pictures of one message Claude sees at once. Any more go along as files, because too many at once are refused. */
+private const val SEEN_AT_ONCE = 20
 
 /** Loads a picked or pasted photo, made small enough for Claude (1568 pixels on the long side). */
 private suspend fun loadPhoto(ctx: Context, uri: Uri): Photo? = withContext(Dispatchers.IO) {
@@ -728,13 +757,16 @@ private suspend fun attach(ctx: Context, project: String, uri: Uri): String? = w
     runCatching {
         val named = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
         val name = (named ?: uri.lastPathSegment ?: "file").substringAfterLast('/').replace(Regex("[\\p{Cntrl}\\\\]"), "").trimStart('.').takeLast(100).ifBlank { "file" }
-        val dir = File(File(ctx.app.linux.projects, project), "attachments").apply { mkdirs() }
-        val to = generateSequence(0) { it + 1 }.map { File(dir, if (it == 0) name else name.substringBeforeLast('.') + "-$it" + name.substringAfterLast('.', "").let { e -> if (e.isEmpty()) "" else ".$e" }) }.first { !it.exists() }
-        try {
-            ctx.contentResolver.openInputStream(uri)!!.use { i -> to.outputStream().use { o -> i.copyTo(o) } }
-        } catch (e: Exception) { to.delete(); throw e }
-        "attachments/${to.name}"
+        keep(ctx, project, name) { o -> ctx.contentResolver.openInputStream(uri)!!.use { it.copyTo(o) } }
     }.getOrNull()
+}
+
+/** Writes a new file next to the ones already attached, and gives its path in the project. */
+private fun keep(ctx: Context, project: String, name: String, write: (java.io.OutputStream) -> Unit): String {
+    val dir = File(File(ctx.app.linux.projects, project), "attachments").apply { mkdirs() }
+    val to = generateSequence(0) { it + 1 }.map { File(dir, if (it == 0) name else name.substringBeforeLast('.') + "-$it" + name.substringAfterLast('.', "").let { e -> if (e.isEmpty()) "" else ".$e" }) }.first { !it.exists() }
+    try { to.outputStream().use(write) } catch (e: Exception) { to.delete(); throw e }
+    return "attachments/${to.name}"
 }
 
 /** The image on the clipboard, if there is one. Only looks at its kind, so Android shows no "pasted" message yet. */
@@ -760,18 +792,28 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
     LaunchedEffect(insert) { if (insert != null) { field.setTextAndPlaceCursorAtEnd(if (field.text.isBlank()) insert else "${field.text.trimEnd()}\n$insert"); onInserted() } }
     var adding by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    // How many batches are still being read; the message waits for them.
+    var coming by remember { mutableStateOf(0) }
     fun add(uris: List<Uri>) {
         scope.launch {
-            val got = uris.map { loadPhoto(ctx, it) }
-            val all = photos + got.filterNotNull()
-            photos = all.take(MAX_PHOTOS)
-            if (null in got) Toast.makeText(ctx, "A picture could not be opened", Toast.LENGTH_LONG).show()
-            else if (all.size > MAX_PHOTOS) Toast.makeText(ctx, "Up to $MAX_PHOTOS pictures in one message", Toast.LENGTH_LONG).show()
+            var failed = 0
+            coming++
+            // One after another, so many large pictures are never in memory together.
+            try {
+                for (uri in uris) {
+                    val p = loadPhoto(ctx, uri)
+                    if (p == null) failed++
+                    else if (photos.size < SEEN_AT_ONCE) photos = photos + p
+                    else withContext(Dispatchers.IO) { runCatching { keep(ctx, chat.project, "photo.jpg") { it.write(p.jpeg) } }.getOrNull() }?.let { files = files + it } ?: failed++
+                }
+            } finally { coming-- }
+            if (failed > 0) Toast.makeText(ctx, if (failed == 1) "A picture could not be opened" else "$failed pictures could not be opened", Toast.LENGTH_LONG).show()
         }
     }
     fun addFiles(uris: List<Uri>) {
         scope.launch {
-            val got = uris.map { attach(ctx, chat.project, it) }
+            coming++
+            val got = try { uris.map { attach(ctx, chat.project, it) } } finally { coming-- }
             files = files + got.filterNotNull()
             if (null in got) Toast.makeText(ctx, "A file could not be added", Toast.LENGTH_LONG).show()
         }
@@ -788,7 +830,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
         if (pictures.isNotEmpty()) add(pictures)
         if (others.isNotEmpty()) addFiles(others)
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { add(it) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { add(it) }
     // Pictures pasted into the text box, from its Paste button or from the keyboard. Text goes on as usual.
     val pasted = remember {
         ReceiveContentListener { content ->
@@ -878,7 +920,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         val p = photos
                         val all = if (files.isEmpty()) text else (text.trim() + "\n\nAttached files:\n" + files.joinToString("\n") { "- $it" }).trim()
                         field.clearText(); photos = emptyList(); files = emptyList(); onSend(all, p)
-                    }), enabled = stops || ready) {
+                    }), enabled = stops || ready && coming == 0) {
                         Crossfade(stops, animationSpec = tween(160), label = "send") { if (it) Icon(Icons.Outlined.Stop, "Stop") else Icon(Icons.Outlined.ArrowUpward, "Send") }
                     }
                 }

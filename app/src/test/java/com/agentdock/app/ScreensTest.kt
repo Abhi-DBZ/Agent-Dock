@@ -16,7 +16,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
@@ -39,6 +43,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -47,6 +53,15 @@ import java.io.PipedOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import kotlin.concurrent.thread
+
+/** The magnifying glass over held text needs a real screen to draw on. */
+@Implements(android.widget.Magnifier::class)
+class NoMagnifier {
+    @Implementation fun show(x: Float, y: Float) = Unit
+    @Implementation fun show(x: Float, y: Float, atX: Float, atY: Float) = Unit
+    @Implementation fun update() = Unit
+    @Implementation fun dismiss() = Unit
+}
 
 /** Runs the real screens on the PC, with a stand-in for Claude Code that plays back a recorded exchange. */
 @RunWith(RobolectricTestRunner::class)
@@ -257,6 +272,19 @@ class ScreensTest {
         picture("11-pasted")
         rule.onNodeWithContentDescription("Remove picture").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Picture to send").fetchSemanticsNodes().isEmpty() }
+
+        // As many as you like: the first 20 as pictures, the others as files.
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(Uri.fromFile(png))).apply { repeat(22) { addItem(ClipData.Item(Uri.fromFile(png))) } })
+        rule.onNodeWithContentDescription("Add").performClick()
+        shows("Paste image"); rule.onNodeWithText("Paste image").performClick()
+        rule.waitUntil(20_000) { app.chat!!.draftFiles.size == 3 }
+        rule.waitForIdle(); picture("11-many")
+        assertEquals(20, app.chat!!.draftPhotos.size)
+        assertEquals(listOf("attachments/photo.jpg", "attachments/photo-1.jpg", "attachments/photo-2.jpg"), app.chat!!.draftFiles)
+        for (f in app.chat!!.draftFiles) assertTrue(f, File(File(app.linux.projects, app.chat!!.project), f).length() > 0)
+        rule.onNodeWithContentDescription("Send").performClick()
+        shows("Attached files:"); picture("11-sent")
+        assertEquals(20, app.chat!!.state.value.items.filterIsInstance<com.agentdock.app.chat.UserItem>().first().photos)
     }
 
     @Test fun looksRightInTheNewColours() {
@@ -508,6 +536,8 @@ class ScreensTest {
         assertTrue(rule.onAllNodesWithText("Read now").fetchSemanticsNodes().isEmpty())
     }
 
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Config(shadows = [NoMagnifier::class])
     @Test fun findsInAChatAndActsOnAMessage() {
         shows("Portfolio page"); seen("Portfolio page").performClick()
         shows("Your page is ready")
@@ -516,13 +546,16 @@ class ScreensTest {
         rule.onNode(hasSetTextAction() and hasText("Find in chat")).performTextInput("page is READY")
         shows("1/1"); picture("32-find")
         rule.onNodeWithContentDescription("Close search").performClick()
-        rule.onAllNodesWithText("Your page is ready", substring = true).onFirst().performTouchInput { longClick() }
-        shows("Select text"); picture("33-actions")
-        rule.onNodeWithText("Copy").performClick()
-        assertTrue(app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.contains("Your page is ready"))
-        gone("Select text")
-        rule.onAllNodesWithText(mine).onFirst().performTouchInput { longClick() }
-        shows("Edit and send again"); rule.onNodeWithText("Edit and send again").performClick()
+        fun copied() = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        rule.onAllNodesWithContentDescription("Copy answer").onFirst().performClick()
+        rule.waitUntil(5_000) { copied().contains("Your page is ready") }
+        // Holding the text selects a word right there.
+        rule.onAllNodesWithText("Your page is ready", substring = true).onFirst().performTouchInput { longClick(androidx.compose.ui.geometry.Offset(12f, 24f)) }
+        rule.waitForIdle(); picture("33-select")
+        rule.onAllNodes(isRoot()).onFirst().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        rule.waitUntil(5_000) { copied() == "Your" }
+        rule.onAllNodesWithText(mine).onFirst().performClick()
+        shows("Edit and send again"); picture("33-actions"); rule.onNodeWithText("Edit and send again").performClick()
         rule.waitUntil(5_000) { app.chat!!.draft == mine }
         rule.onNodeWithContentDescription("Add").performClick(); rule.onNodeWithText("Saved prompts").performClick()
         shows("Save what you typed"); rule.onNodeWithText("Save what you typed").performClick()

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.13
+
+- Hold any text in a chat to select and copy just the part you want. A finished answer has small buttons to copy or share all of it, and tapping your own message opens what you can do with it
+- No limit on photos in one message. Claude sees the first 20 straight away and gets the rest as files it can open
+
 ## v0.12.1
 
 - The side menu is there at once: your chats and usage limits show what was last known, and newer numbers follow by themselves. Before, long chats were read from start to end each time
