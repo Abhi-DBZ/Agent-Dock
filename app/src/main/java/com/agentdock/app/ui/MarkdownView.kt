@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.agentdock.app.chat.Block
 import com.agentdock.app.chat.FileNames
@@ -60,22 +61,25 @@ private fun styled(text: String): AnnotatedString {
     val open = LocalOpen.current
     val find = LocalFile.current
     return remember(text, cs, open, find) {
+        // Easy to see on any page, pitch black too, where a grey box is not.
+        val box = cs.primary.copy(alpha = if (cs.surface.luminance() < 0.5f) 0.28f else 0.12f)
         buildAnnotatedString {
             for (s in Markdown.inline(text)) {
                 val style = SpanStyle(
                     fontWeight = if (Markdown.Style.BOLD in s.styles) FontWeight.SemiBold else null,
                     fontStyle = if (Markdown.Style.ITALIC in s.styles) FontStyle.Italic else null,
                     fontFamily = if (Markdown.Style.CODE in s.styles) FontFamily.Monospace else null,
-                    background = if (Markdown.Style.CODE in s.styles) cs.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Unspecified,
+                    color = if (Markdown.Style.CODE in s.styles) cs.primary else androidx.compose.ui.graphics.Color.Unspecified,
+                    background = if (Markdown.Style.CODE in s.styles) box else androidx.compose.ui.graphics.Color.Unspecified,
                     textDecoration = if (Markdown.Style.STRIKE in s.styles) TextDecoration.LineThrough else null,
                 )
                 val url = s.url
                 if (url != null) withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = cs.primary, textDecoration = TextDecoration.Underline)))) {
                     withStyle(style) { append(s.text) }
                 } else {
-                    // The name of a file that is there can be tapped.
+                    // The name of a file that is there can be tapped, and has a line under it to say so.
                     val file = if (open == null || Markdown.Style.CODE !in s.styles) null else FileNames.only("`${s.text}`")?.let(find)
-                    if (file != null) withLink(LinkAnnotation.Clickable(file.path, TextLinkStyles(SpanStyle(color = cs.primary))) { open?.invoke(file) }) { withStyle(style) { append(s.text) } }
+                    if (file != null) withLink(LinkAnnotation.Clickable(file.path, TextLinkStyles(SpanStyle(color = cs.primary, textDecoration = TextDecoration.Underline))) { open?.invoke(file) }) { withStyle(style) { append(s.text) } }
                     else withStyle(style) { append(s.text) }
                 }
             }

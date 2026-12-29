@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.1
+
+- Highlighted words in answers are easy to see, on pitch black too: orange in a soft orange box. Names of files you can tap have a line under them
+
 ## v0.18
 
 - Search all chats from the bar at the top of the start page. The two buttons there are gone, so more chats fit: just type to start a new one, and make projects under Projects in the side menu
