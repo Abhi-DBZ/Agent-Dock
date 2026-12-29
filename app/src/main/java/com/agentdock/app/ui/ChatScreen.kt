@@ -496,10 +496,7 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
             if (answer) AnswerButtons(item.text)
         }
         is ThoughtItem -> Thought(item)
-        is ToolItem -> Column {
-            Step(item)
-            Looked(item.pictures)
-        }
+        is ToolItem -> Step(item)
         is NoticeItem -> if (item.error) Surface(shape = RoundedCornerShape(18.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(16.dp)) {
                 SelectionContainer { Text(item.text, color = cs.onErrorContainer, style = MaterialTheme.typography.bodyMedium) }
@@ -534,11 +531,10 @@ private fun icon(tool: String) = when (tool) {
     else -> Icons.Outlined.Build
 }
 
-/** Every picture in the chat, oldest first, to swipe through. */
+/** The pictures sent by either side, oldest first, to swipe through. Not those Claude only looked at: they are often the same ones. */
 private fun picturesOf(items: List<Item>, file: (String) -> File?): List<File> = items.flatMap { i ->
     when (i) {
         is UserItem -> i.pictures.map(::File)
-        is ToolItem -> i.pictures.map(::File)
         is TextItem -> if ("![" !in i.text) emptyList() else Markdown.parse(i.text).filterIsInstance<Block.Image>().filter { !it.src.startsWith("http") }.mapNotNull { file(it.src) }
         else -> emptyList()
     }
@@ -585,8 +581,6 @@ private fun StepGroup(place: Place, live: Boolean) {
                 }
             }
         }
-        // Pictures are worth seeing without opening anything.
-        Looked(tools.flatMap { it.pictures })
     }
 }
 
@@ -612,6 +606,8 @@ private fun Step(t: ToolItem, plain: Boolean = false, apart: Boolean = false) {
         if (t.name == "ExitPlanMode") MarkdownView(t.input.optString("plan"))
         Words.detail(t.name, t.input).takeIf { it.isNotBlank() }?.let { Mono(it.take(4000)) }
         if (diff.isNotEmpty()) DiffView(diff)
+        // Only in here: what Claude means to show comes with its answer, and would be there twice.
+        Looked(t.pictures)
         t.result?.takeIf { it.isNotBlank() && diff.isEmpty() || t.failed && !t.result.isNullOrBlank() }?.let { Mono(it) }
     }
 }

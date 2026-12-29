@@ -2,7 +2,7 @@
 
 ## v0.14.2
 
-- The app icon has an orange background, so it no longer looks smaller than the icons around it
+- No more double pictures: one that Claude only looks at stays inside its step, so you see just the one in the answer. Open the step to see it
 
 ## v0.14.1
 

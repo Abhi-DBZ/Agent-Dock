@@ -191,6 +191,29 @@ class ScreensTest {
         assertTrue("both chats keep their own folder", quickFolders().containsAll(listOf(first.project, app.chat!!.project)))
     }
 
+    @Test fun showsEachPictureOnce() {
+        val png = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        shows("New project")
+        for (n in listOf("a.png", "b.png")) File(app.linux.projects, "my-website/$n").writeBytes(png)
+        fun line(type: String, vararg blocks: JSONObject) = JSONObject().put("type", type).put("message", JSONObject().put("role", type).put("content", org.json.JSONArray(blocks.toList()))).toString()
+        fun text(t: String) = JSONObject().put("type", "text").put("text", t)
+        fun look(n: String) = listOf(
+            line("assistant", JSONObject().put("type", "tool_use").put("id", n).put("name", "Read").put("input", JSONObject().put("file_path", n))),
+            line("user", JSONObject().put("type", "tool_result").put("tool_use_id", n).put("content", org.json.JSONArray().put(JSONObject().put("type", "image")
+                .put("source", JSONObject().put("type", "base64").put("media_type", "image/png").put("data", java.util.Base64.getEncoder().encodeToString(png)))))))
+        File(app.linux.chatFolder("my-website"), "pics.jsonl").writeText((listOf(line("user", text("Draw something"))) + look("a.png") + look("b.png") +
+            line("assistant", text("Here it is:\n\n![Drawing](a.png)"))).joinToString("\n", postfix = "\n"))
+        rule.runOnUiThread { app.show(app.chats.past("my-website", "pics")) }
+        fun count(about: String) = rule.onAllNodesWithContentDescription(about).fetchSemanticsNodes().size
+        rule.waitUntil(10_000) { count("Drawing") == 1 }
+        assertEquals("not a second time", 0, count("Picture Claude looked at")); picture("50-once")
+        rule.onNodeWithText("2 files read").performClick()
+        shows("Read a.png"); assertEquals(0, count("Picture Claude looked at"))
+        rule.onNodeWithText("Read a.png").performClick()
+        rule.waitUntil(10_000) { count("Picture Claude looked at") == 1 }
+        rule.waitForIdle(); picture("51-step")
+    }
+
     @Test fun menuListsDeletesAndKeepsTheDraft() {
         val id = "0a1b2c3d-0000-4000-8000-000000000000"
         val name = "chat-0a1b2c3d"
