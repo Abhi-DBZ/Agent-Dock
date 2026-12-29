@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.14.2
+
+- The app icon has an orange background, so it no longer looks smaller than the icons around it
+
 ## v0.14.1
 
 - Edit a message Claude hasn't read yet: it goes back into the message box, with its pictures and files
