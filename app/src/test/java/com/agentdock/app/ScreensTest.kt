@@ -591,6 +591,24 @@ class ScreensTest {
 
     private fun gone(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
 
+    @Test fun listsTheFilesOfAllChats() {
+        val chat = File(app.linux.projects, "chat-33333333").apply { mkdirs() }
+        File(app.linux.chatFolder("chat-33333333").apply { mkdirs() }, "33333333-0000-4000-8000-000000000000.jsonl").writeText(
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Plan it\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"Trip to the sea\"}")
+        fun put(f: File, age: Int) { f.parentFile!!.mkdirs(); f.writeText("Pack a towel"); f.setLastModified(1_700_000_000_000 - age * 60_000L) }
+        put(File(chat, "packing.txt"), 0); put(File(chat, "helper.py"), 1); put(File(chat, "copied/.git/HEAD"), 1); put(File(chat, "copied/readme.txt"), 1)
+        put(File(app.linux.projects, "my-website/plan.md"), 2)
+        val all = com.agentdock.app.ui.filesOfAll(app.chats.recent(), app.linux)
+        assertEquals("no code, and nothing from a copied repository", listOf("packing.txt" to "Trip to the sea", "plan.md" to "my-website"),
+            all.map { it.file.name to it.where }.filter { it.first != "keep.txt" })
+        shows("What should we work on?")
+        rule.onNodeWithContentDescription("More").performClick(); shows("GitHub"); shows("Terminal"); picture("62-start-menu", menu = true)
+        rule.onNodeWithText("What changed").assertDoesNotExist(); rule.onNodeWithText("Clean up").assertDoesNotExist()
+        rule.onNodeWithText("Files").performClick()
+        shows("Files from all chats"); shows("packing.txt"); shows("plan.md"); picture("63-all-files")
+        rule.onNodeWithText("packing.txt").performClick(); shows("Pack a towel")
+    }
+
     @Test fun findsAndPinsChats() {
         for ((id, title) in listOf("11111111" to "Birthday card", "22222222" to "Tax letter")) {
             File(app.linux.projects, "chat-$id").mkdirs()
@@ -716,6 +734,11 @@ class ScreensTest {
 
     @Test fun cleansUpOldFilesOnly() {
         shows("What should we work on?")
+        File(app.linux.projects, "chat-44444444").mkdirs()
+        File(app.linux.chatFolder("chat-44444444").apply { mkdirs() }, "44444444-0000-4000-8000-000000000000.jsonl").writeText(
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Draw some things\"}}\n")
+        rule.runOnUiThread { app.show(app.chats.past("chat-44444444", "44444444-0000-4000-8000-000000000000")) }
+        shows("Ready")
         val chat = app.chat!!
         val dir = File(app.linux.projects, chat.project)
         val day = 86_400_000L

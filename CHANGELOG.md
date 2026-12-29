@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.18.3
+
+- Files in the menu of the start page lists the files from all your chats and projects, newest first, with the name of the chat. Source code and copied repositories are left out
+- What changed and Clean up are gone from that menu, because a new chat has nothing for them
+
 ## v0.18.2
 
 - When an answer shows you a picture, GIF or video, you see only that. Pictures Claude just looked at to check its work stay in the group of steps, where you can still open them

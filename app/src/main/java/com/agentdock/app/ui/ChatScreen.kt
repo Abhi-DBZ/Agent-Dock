@@ -319,7 +319,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
 
     held?.let { item -> MessageSheet(item, onDismiss = { held = null }) { insert = it; typing.requestFocus(); keyboard?.show() } }
     when (sheet) {
-        "files" -> FilesSheet(chat) { sheet = "" }
+        "files" -> FilesSheet(chat, all = start) { sheet = "" }
         "clean" -> CleanUpSheet(chat) { sheet = "" }
         "changes" -> ChangesSheet(chat.project, state.items) { sheet = "" }
         "save" -> SaveChatDialog(name, state.items, files) { sheet = "" }
@@ -442,15 +442,17 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
                 if (onFind != null) row(Icons.Outlined.Search, "Find in chat") { onFind() }
                 if (onRename != null || onFind != null) line()
                 row(Icons.Outlined.Description, "Files") { onFiles() }
-                row(Icons.Outlined.Difference, "What changed") { onChanges() }
+                if (onSearch == null) row(Icons.Outlined.Difference, "What changed") { onChanges() }
                 if (onSave != null) row(Icons.Outlined.SaveAlt, "Save or share") { onSave() }
                 line()
                 if (onMove != null) row(Icons.Outlined.DriveFileMove, "Move to project", enabled = !state.busy) { onMove() }
                 row(Icons.Outlined.CloudUpload, "GitHub") { onGitHub() }
                 row(Icons.Outlined.Terminal, "Terminal") { onTerminal() }
-                line()
-                // Not while Claude works: it may need the files.
-                row(Icons.Outlined.CleaningServices, "Clean up", enabled = !state.busy, tint = cs.primary) { onClean() }
+                // An empty new chat has nothing to clean. Not while Claude works either: it may need the files.
+                if (onSearch == null) {
+                    line()
+                    row(Icons.Outlined.CleaningServices, "Clean up", enabled = !state.busy, tint = cs.primary) { onClean() }
+                }
             }
         }
     }
