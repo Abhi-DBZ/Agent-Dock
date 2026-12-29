@@ -554,7 +554,7 @@ class Chats(
     companion object {
         private const val QUICK = "chat-"
         internal const val ABOUT_THIS_CHAT = "The user reads this in AgentDock, a chat app on an Android phone. It can show pictures: " +
-            "put ![short description](/absolute/path/to/picture.png) on a line of its own. PNG, JPEG, WebP and GIF files work, SVG does not. MP4 and WebM videos play there the same way. " +
+            "put ![short description](/absolute/path/to/picture.png) on a line of its own. PNG, JPEG, WebP and GIF files work, SVG does not. MP4 and WebM videos play there the same way. Once an answer shows one, pictures you only looked at stay folded away, so show every one the user should see. " +
             "When the user should look at a picture or choose between some, show them that way as soon as they are ready, before you wait for anything else. " +
             "When your answer names a file you made by its full path in backticks, best on a line of its own, the user gets a card there to open it, save it to Downloads or share it. " +
             "So name each finished file that way, and don't copy it to the phone's folders or explain where to look for it. " +

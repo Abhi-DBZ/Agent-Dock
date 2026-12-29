@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.2
+
+- When an answer shows you a picture, GIF or video, you see only that. Pictures Claude just looked at to check its work stay in the group of steps, where you can still open them
+
 ## v0.18.1
 
 - Highlighted words in answers are easy to see, on pitch black too: orange in a soft orange box. Names of files you can tap have a line under them

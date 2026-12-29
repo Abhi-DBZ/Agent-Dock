@@ -333,7 +333,9 @@ class ChatTest {
         fun shown(vararg items: Item) = Steps.pictures(items.toList(), "/root/projects/x").keys.sorted()
         val a = look("/root/projects/x/out/a.png"); val b = look("out/b.png"); val again = look("/root/projects/x/out/b.png"); val mine = look("/root/projects/x/attachments/me.jpg"); val bad = look("c.png", true)
         assertEquals(listOf("t0", "t2"), shown(UserItem("u", "Draw"), a, b, again, mine, bad))
-        assertEquals("it is in the answer", listOf("t2"), shown(UserItem("u", "Draw"), a, b, again, TextItem("x", "Here:\n\n![One](out/a.png)\n")))
+        assertEquals("the answer shows what is for the person", emptyList<String>(), shown(UserItem("u", "Draw"), a, b, again, TextItem("x", "Here:\n\n![One](out/a.png)\n")))
+        assertEquals("also when it came first", emptyList<String>(), shown(UserItem("u", "Draw"), TextItem("x", "![Moving](wave.gif)"), a))
+        assertEquals("one on the web is only a link", listOf("t0"), shown(UserItem("u", "Draw"), a, TextItem("x", "![One](https://x.com/a.png)")))
         assertEquals("a new version for the next message", listOf("t2"), shown(a, TextItem("x", "![One](/root/projects/x/out/a.png)\n![Two](out/b.png)"), UserItem("v", "Bigger"), again))
     }
 

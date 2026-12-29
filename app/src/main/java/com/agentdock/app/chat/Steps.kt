@@ -47,25 +47,30 @@ object Steps {
         return out
     }
 
-    private val PICTURE = Regex("(?m)^\\s*!\\[[^\\]]*]\\(<?([^)>]+)>?\\)")
+    /** Not those on the web, which are only links here. */
+    private val PICTURE = Regex("(?m)^\\s*!\\[[^\\]]*]\\(<?(?!http)[^)>]+>?\\)")
 
     /**
-     * The pictures Claude looked at that the person should see right away, by the key of their step. Not those that are in a text to
-     * the same message anyway, nor the person's own. Of one that was made anew several times, only the last. [folder] is where short names belong.
+     * The pictures Claude looked at that the person should see right away, by the key of their step. None where a text to the same message
+     * shows a picture itself: that one is for the person, and the others were Claude's own checks. Nor the person's own. Of one that was
+     * made anew several times, only the last. [folder] is where short names belong.
      */
     fun pictures(items: List<Item>, folder: String): Map<String, List<String>> {
-        fun full(p: String) = full(p, folder)
         val out = HashMap<String, List<String>>()
+        var turn = HashMap<String, List<String>>()
         val seen = HashSet<String>()
+        var answered = false
+        fun close() { if (!answered) out += turn; turn = HashMap(); seen.clear(); answered = false }
         // From the end, so the newest one counts.
         for (i in items.asReversed()) when {
-            i is UserItem && !i.queued -> seen.clear()
-            i is TextItem && "![" in i.text -> PICTURE.findAll(i.text).forEach { seen += full(it.groupValues[1]) }
+            i is UserItem && !i.queued -> close()
+            i is TextItem && "![" in i.text -> if (PICTURE.containsMatchIn(i.text)) answered = true
             i is ToolItem && i.pictures.isNotEmpty() && !i.failed -> {
                 val path = i.input.str("file_path")
-                if (path.isEmpty() || "/attachments/" !in full(path) && seen.add(full(path))) out[i.key] = i.pictures
+                if (path.isEmpty() || "/attachments/" !in full(path, folder) && seen.add(full(path, folder))) turn[i.key] = i.pictures
             }
         }
+        close()
         return out
     }
 

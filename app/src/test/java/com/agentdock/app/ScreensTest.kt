@@ -257,13 +257,13 @@ class ScreensTest {
         rule.runOnUiThread { app.show(app.chats.past("my-website", "pics")) }
         fun count(about: String) = rule.onAllNodesWithContentDescription(about).fetchSemanticsNodes().size
         rule.waitUntil(10_000) { count("Drawing") == 1 }
-        assertEquals("only the one that is not in the answer", 1, count("Picture Claude looked at")); picture("50-once")
+        assertEquals("only the one in the answer", 0, count("Picture Claude looked at")); picture("50-once")
         rule.onNodeWithText("2 files read").performClick()
-        shows("Read a.png"); assertEquals(1, count("Picture Claude looked at"))
+        shows("Read a.png"); assertEquals(0, count("Picture Claude looked at"))
         rule.onNodeWithText("Read a.png").performClick()
-        rule.waitUntil(10_000) { count("Picture Claude looked at") == 2 }
-        rule.onNodeWithText("Read b.png").performClick(); rule.waitForIdle()
-        assertEquals("it is below the steps already", 2, count("Picture Claude looked at")); picture("51-step")
+        rule.waitUntil(10_000) { count("Picture Claude looked at") == 1 }
+        rule.onNodeWithText("Read b.png").performClick()
+        rule.waitUntil(10_000) { count("Picture Claude looked at") == 2 }; picture("51-step")
     }
 
     @Test fun menuListsDeletesAndKeepsTheDraft() {
