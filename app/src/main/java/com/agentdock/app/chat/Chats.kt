@@ -550,7 +550,8 @@ class Chats(
         private const val QUICK = "chat-"
         internal const val ABOUT_THIS_CHAT = "The user reads this in AgentDock, a chat app on an Android phone. It can show pictures: " +
             "put ![short description](/absolute/path/to/picture.png) on a line of its own. PNG, JPEG, WebP and GIF files work, SVG does not. " +
-            "The user can open and share the files you make from the app's menu. " +
+            "When your answer names a file you made by its full path in backticks, best on a line of its own, the user gets a card there to open it, save it to Downloads or share it. " +
+            "So name each finished file that way, and don't copy it to the phone's folders or explain where to look for it. " +
             "New messages from the user reach you only between two steps. So run a command that may take longer than a minute, like a build, a download or " +
             "waiting for another service, in the background, and look at it again after waits of at most 30 seconds. Don't end your turn while you still need it, " +
             "because the app may then stop everything you started."

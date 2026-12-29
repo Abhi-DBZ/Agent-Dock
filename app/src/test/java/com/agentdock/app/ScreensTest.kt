@@ -191,6 +191,23 @@ class ScreensTest {
         assertTrue("both chats keep their own folder", quickFolders().containsAll(listOf(first.project, app.chat!!.project)))
     }
 
+    @Test fun givesFilesInAnswersACard() {
+        shows("New project")
+        val dir = File(app.linux.projects, "my-website")
+        File(dir, "Yearly Report - Some Long Name.pdf").writeBytes(ByteArray(114_000)); File(dir, "notes.txt").writeText("Buy milk"); File(dir, "main.kt").writeText("fun main() = Unit")
+        fun line(type: String, t: String) = JSONObject().put("type", type).put("message", JSONObject().put("role", type).put("content", org.json.JSONArray().put(JSONObject().put("type", "text").put("text", t)))).toString()
+        File(app.linux.chatFolder("my-website"), "files.jsonl").writeText(line("user", "Make the PDF") + "\n" +
+            line("assistant", "The PDF is ready:\n\n- `/root/projects/my-website/Yearly Report - Some Long Name.pdf`\n\nI also wrote `notes.txt` and changed `main.kt`, but not `gone.pdf`.") + "\n")
+        rule.runOnUiThread { app.show(app.chats.past("my-website", "files")) }
+        shows("The PDF is ready"); shows("tap to open"); picture("52-files")
+        assertEquals("the PDF and the notes, but no code and nothing that isn't there", 2, rule.onAllNodesWithText("tap to open", substring = true).fetchSemanticsNodes().size)
+        assertTrue("the card stands in for the path", rule.onAllNodesWithText("/root/projects", substring = true).fetchSemanticsNodes().isEmpty())
+        rule.onAllNodesWithContentDescription("Save to Downloads").onFirst().performClick()
+        shows("Saved in Downloads"); rule.waitForIdle(); picture("53-saved")
+        rule.onNode(hasText("notes.txt") and hasText("tap to open", substring = true)).performClick()
+        shows("Buy milk"); picture("54-text"); rule.onNodeWithText("Close").performClick(); gone("Buy milk")
+    }
+
     @Test fun showsEachPictureOnce() {
         val png = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         shows("New project")

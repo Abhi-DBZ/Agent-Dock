@@ -62,6 +62,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.agentdock.app.chat.Block
+import com.agentdock.app.chat.FileNames
 import com.agentdock.app.chat.Markdown
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -119,7 +120,6 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -226,6 +226,9 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     var renames by remember { mutableStateOf(0) }
     LaunchedEffect(chat, state.busy, renames) { title = withContext(Dispatchers.IO) { app.chats.title(chat) } }
     val files = remember(chat) { { path: String -> app.linux.file(chat.where(path), chat.project) } }
+    var opened by remember(chat) { mutableStateOf<File?>(null) }
+    val openIt = remember(chat) { { f: File -> opened = f } }
+    opened?.let { OpenFile(it, File(app.linux.projects, chat.project), picturesOf(state.items, files)) { opened = null } }
     var held by remember { mutableStateOf<Item?>(null) }
     var insert by remember { mutableStateOf<String?>(null) }
     /** What is looked for in this chat; null when the search is closed. */
@@ -271,7 +274,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
             onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
             onChanges = { sheet = "changes" }, onSave = if (named) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null)
-        CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, files) }) { Box(Modifier.weight(1f).fillMaxWidth()) {
+        CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, files) }, LocalOpen provides openIt) { Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state, current != null) }
@@ -492,7 +495,7 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
             }
         }
         is TextItem -> Column(Modifier.fillMaxWidth()) {
-            MarkdownView(item.text, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = if (answer) 0.dp else 8.dp))
+            MarkdownView(item.text, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = if (answer) 0.dp else 8.dp), card = if (!answer) null else remember(chat) { { f: File -> Chats.isQuick(chat.project) || !FileNames.isCode(f.name) } })
             if (answer) AnswerButtons(item.text)
         }
         is ThoughtItem -> Thought(item)
@@ -559,7 +562,7 @@ private fun StepGroup(place: Place, live: Boolean) {
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
             Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide steps" else "Show steps") { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (live) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                if (live) Dots()
                 else Icon(Icons.Outlined.DoneAll, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                 Text(title, style = MaterialTheme.typography.bodyMedium, color = if (live || open) cs.onSurface else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
@@ -619,7 +622,7 @@ private fun Expandable(icon: ImageVector, title: String, live: Boolean, failed: 
     var open by remember { mutableStateOf(false) }
     Column(if (plain) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (live) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (live) Dots()
             else Icon(if (failed) Icons.Outlined.ErrorOutline else icon, if (failed) "Didn't work" else null, Modifier.size(18.dp), tint = if (failed) cs.error else cs.onSurfaceVariant)
             Text(title, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
@@ -660,7 +663,7 @@ private fun Working(state: ChatState, grouped: Boolean) {
     val last = state.items.lastOrNull()
     if (grouped || last is ToolItem && last.result == null || last is TextItem && last.live) { Spacer(Modifier.height(8.dp)); return }
     Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Dots()
         Text("Thinking", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
     }
 }

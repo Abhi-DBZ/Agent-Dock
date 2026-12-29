@@ -49,13 +49,17 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.agentdock.app.chat.Block
+import com.agentdock.app.chat.FileNames
 import com.agentdock.app.chat.Markdown
 import kotlinx.coroutines.delay
+import java.io.File
 
 @Composable
 private fun styled(text: String): AnnotatedString {
     val cs = MaterialTheme.colorScheme
-    return remember(text, cs) {
+    val open = LocalOpen.current
+    val find = LocalFile.current
+    return remember(text, cs, open, find) {
         buildAnnotatedString {
             for (s in Markdown.inline(text)) {
                 val style = SpanStyle(
@@ -68,24 +72,44 @@ private fun styled(text: String): AnnotatedString {
                 val url = s.url
                 if (url != null) withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = cs.primary, textDecoration = TextDecoration.Underline)))) {
                     withStyle(style) { append(s.text) }
-                } else withStyle(style) { append(s.text) }
+                } else {
+                    // The name of a file that is there can be tapped.
+                    val file = if (open == null || Markdown.Style.CODE !in s.styles) null else FileNames.only("`${s.text}`")?.let(find)
+                    if (file != null) withLink(LinkAnnotation.Clickable(file.path, TextLinkStyles(SpanStyle(color = cs.primary))) { open?.invoke(file) }) { withStyle(style) { append(s.text) } }
+                    else withStyle(style) { append(s.text) }
+                }
             }
         }
     }
 }
 
+/** [card] says which of the files named in the text get a card; null for none. */
 @Composable
-fun MarkdownView(text: String, modifier: Modifier = Modifier, selectable: Boolean = true) {
-    if (selectable) SelectionContainer(modifier) { Blocks(text) } else Box(modifier) { Blocks(text) }
+fun MarkdownView(text: String, modifier: Modifier = Modifier, selectable: Boolean = true, card: ((File) -> Boolean)? = null) {
+    if (selectable) SelectionContainer(modifier) { Blocks(text, card) } else Box(modifier) { Blocks(text, card) }
 }
 
 @Composable
-private fun Blocks(text: String) {
+private fun Blocks(text: String, card: ((File) -> Boolean)?) {
     val blocks = remember(text) { Markdown.parse(text) }
+    val find = LocalFile.current
+    // A line that is nothing but a file becomes its card; files named in between get theirs at the end.
+    val own = remember(text, card, find) {
+        if (card == null) emptyMap() else blocks.withIndex().mapNotNull { (i, b) ->
+            val line = (b as? Block.Para)?.text ?: (b as? Block.Bullet)?.text ?: return@mapNotNull null
+            FileNames.only(line)?.let(find)?.takeIf(card)?.let { i to it }
+        }.distinctBy { it.second.path }.toMap()
+    }
+    val more = remember(text, card, find) {
+        if (card == null) emptyList() else {
+            val shown = own.values.map { it.path } + blocks.mapNotNull { b -> (b as? Block.Image)?.takeIf { !it.src.startsWith("http") }?.let { find(it.src)?.path } }
+            FileNames.lines(blocks).flatMap(FileNames::all).distinct().mapNotNull(find).filter { card(it) && it.path !in shown }.distinctBy { it.path }
+        }
+    }
     val type = MaterialTheme.typography
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (b in blocks) when (b) {
+        for ((i, b) in blocks.withIndex()) if (i in own) FileCard(own.getValue(i)) else when (b) {
             is Block.Heading -> Text(styled(b.text), style = if (b.level <= 1) type.titleLarge else if (b.level == 2) type.titleMedium else type.titleSmall,
                 modifier = Modifier.padding(top = 4.dp))
             is Block.Para -> Text(styled(b.text), style = type.bodyLarge)
@@ -108,6 +132,7 @@ private fun Blocks(text: String) {
                 else Text(styled(if (b.src.startsWith("http")) "[${b.alt.ifEmpty { "Picture" }}](${b.src})" else "${b.alt.ifEmpty { "Picture" }} (`${b.src}`)"), style = type.bodyLarge)
             }
         }
+        if (more.isNotEmpty()) FileCards(more)
     }
 }
 

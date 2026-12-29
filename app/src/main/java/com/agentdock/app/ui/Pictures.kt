@@ -122,6 +122,7 @@ internal fun PictureView(file: File, among: List<File> = emptyList(), onClose: (
         }
         Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (files.size > 1) "${pager.currentPage + 1} of ${files.size}" else "", Modifier.weight(1f).padding(start = 12.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
+            SaveButton(files[pager.currentPage], Color.White)
             IconButton(onClick = { scope.launch { ctx.share(files[pager.currentPage]) } }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
             IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
         }

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.15
+
+- Files Claude makes show as cards right in its answer, whatever kind they are: tap to open, save to Downloads or share. In older chats too, as long as the file is still there
+- Names of files inside a text can be tapped as well
+- Save to Downloads is also in Files and in the picture view
+- Three dots in a soft wave show that Claude is working, in place of the turning circle
+
 ## v0.14.2
 
 - No more double pictures: one that Claude only looks at stays inside its step, so you see just the one in the answer. Open the step to see it

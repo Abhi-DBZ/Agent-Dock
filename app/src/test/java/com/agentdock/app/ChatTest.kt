@@ -4,6 +4,7 @@ import com.agentdock.app.chat.Block
 import com.agentdock.app.chat.ChatLog
 import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.Doing
+import com.agentdock.app.chat.FileNames
 import com.agentdock.app.chat.Heading
 import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Ask
@@ -312,6 +313,16 @@ class ChatTest {
         assertEquals("Hi\nyou" to listOf("attachments/a b.pdf", "attachments/c.txt"), Words.attached("Hi\nyou\n\nAttached files:\n- attachments/a b.pdf\n- attachments/c.txt"))
         assertEquals("" to listOf("attachments/a"), Words.attached("Attached files:\n- attachments/a"))
         assertEquals("Attached files: none" to emptyList<String>(), Words.attached("Attached files: none"))
+    }
+
+    @Test fun findsFileNamesInAnswers() {
+        assertEquals("/root/projects/x/My Form - A B.pdf", FileNames.only("`/root/projects/x/My Form - A B.pdf`"))
+        assertEquals("a.zip", FileNames.only("**`a.zip`**")); assertEquals("my file.docx", FileNames.only("[my file.docx](x.docx)"))
+        assertEquals("/root/projects/x/a.csv", FileNames.only("/root/projects/x/a.csv"))
+        for (no in listOf("See `a.zip`", "a.zip", "`npm install`", "`v2`", "https://a.com/b.pdf", "`a.zip` and `b.zip`", "", "`...`")) assertEquals(no, null, FileNames.only(no))
+        assertEquals(listOf("a.zip", "/root/b.txt"), FileNames.all("Made `a.zip`, then /root/b.txt. Run `ls -l` or see https://x.com/tmp/c.pdf"))
+        assertTrue(FileNames.isCode("Main.kt")); assertFalse(FileNames.isCode("Report.PDF")); assertFalse(FileNames.isCode("LICENSE"))
+        assertEquals(listOf("One", "Two", "a", "b"), FileNames.lines(Markdown.parse("One\n\n- Two\n\n```\nx.pdf\n```\n\n| a | b |\n|---|---|")))
     }
 
     @Test fun putsStepsTogether() {
