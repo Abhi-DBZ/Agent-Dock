@@ -483,9 +483,10 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
                     Wait.LATER -> "Waits until Claude is done"
                     Wait.NOW -> "Claude is about to read this"
                 }, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                if (item.wait != Wait.NOW) Row {
+                if (item.wait != Wait.NOW) Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(onClick = { chat.readNow(item) }) { Text("Read now") }
                     if (item.wait == Wait.NEXT) TextButton(onClick = { chat.readLater(item) }) { Text("When done") }
+                    TextButton(onClick = { chat.edit(item) }) { Text("Edit") }
                     TextButton(onClick = { chat.cancel(item) }) { Text("Cancel") }
                 }
             }
@@ -889,6 +890,18 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
             files = files + got.filterNotNull()
             if (null in got) Toast.makeText(ctx, "A file could not be added", Toast.LENGTH_LONG).show()
         }
+    }
+    // A waiting message that was taken back goes into the box as it was, with its pictures and files.
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(state.returned) {
+        val back = state.returned ?: return@LaunchedEffect
+        chat.gotReturned()
+        if (!back.inTime) { Toast.makeText(ctx, "Claude has already read this message", Toast.LENGTH_LONG).show(); return@LaunchedEffect }
+        val (typed, along) = Words.attached(back.item.text)
+        field.setTextAndPlaceCursorAtEnd(listOf(field.text.toString().trimEnd(), typed).filter { it.isNotBlank() }.joinToString("\n"))
+        files = (files + along).distinct()
+        if (back.item.pictures.isNotEmpty()) add(back.item.pictures.map { Uri.fromFile(File(it)) })
+        typing.requestFocus(); keyboard?.show()
     }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addFiles(it) }
     // Something shared by another app goes into the box, ready to be sent.

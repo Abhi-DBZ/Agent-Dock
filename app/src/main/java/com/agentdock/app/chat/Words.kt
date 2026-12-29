@@ -126,6 +126,14 @@ object Words {
             a.subList(a.size - end, minOf(a.size, a.size - end + 2)).map { DiffLine(' ', it) }
     }
 
+    private val ATTACHED = Regex("(?:^|\\n\\n)Attached files:((?:\\n- attachments/[^\\n]+)+)$")
+
+    /** Splits a message into what was typed and the files that went along. */
+    fun attached(text: String): Pair<String, List<String>> {
+        val m = ATTACHED.find(text) ?: return text to emptyList()
+        return text.substring(0, m.range.first) to m.groupValues[1].trim().lines().map { it.removePrefix("- ") }
+    }
+
     val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
 
     fun effort(value: String) = when (value) {

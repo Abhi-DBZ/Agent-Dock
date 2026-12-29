@@ -88,7 +88,9 @@ class ScreensTest {
                 runCatching {
                     fromApp.bufferedReader().forEachLine {
                         val m = JSONObject(it)
-                        if (m.optJSONObject("request")?.optString("subtype") == "get_usage") write(usage(m.getString("request_id"))) else got.put(m)
+                        if (m.optJSONObject("request")?.optString("subtype") == "get_usage") write(usage(m.getString("request_id")))
+                        else if (m.optJSONObject("request")?.optString("subtype") == "cancel_async_message") write("""{"type":"control_response","response":{"subtype":"success","request_id":"${m.getString("request_id")}","response":{"cancelled":true}}}""")
+                        else got.put(m)
                     }
                 }
                 done.countDown()
@@ -571,6 +573,18 @@ class ScreensTest {
         val chat = app.chat!!
         chat.send("And a bye file", emptyList())
         shows("Claude reads this after the current step"); shows("When done"); picture("45-unread")
+        rule.onNodeWithText("Edit").performClick()
+        rule.waitUntil(5_000) { chat.draft == "And a bye file" }
+        gone("Claude reads this after the current step")
+        rule.onNode(hasSetTextAction()).performTextReplacement("")
+        // With a picture and a file.
+        val jpeg = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        chat.send("Look at these\n\nAttached files:\n- attachments/a.txt", listOf(jpeg))
+        shows("When done"); rule.onNodeWithText("Edit").performClick()
+        rule.waitUntil(10_000) { chat.draft == "Look at these" && chat.draftPhotos.size == 1 && chat.draftFiles == listOf("attachments/a.txt") }
+        rule.waitForIdle(); picture("49-edit")
+        chat.send("And a bye file", emptyList())
+        shows("When done")
         rule.onNodeWithText("Read now").performClick()
         shows("Claude is about to read this")
         assertTrue(rule.onAllNodesWithText("Read now").fetchSemanticsNodes().isEmpty())

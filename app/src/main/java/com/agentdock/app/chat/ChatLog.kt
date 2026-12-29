@@ -35,6 +35,9 @@ class Choice(val value: String, val name: String, val hint: String, val efforts:
 /** One of the account's usage limits. [percent] is how much is used, [resets] when it starts again (milliseconds), or null. */
 data class Limit(val name: String, val percent: Int, val resets: Long?)
 
+/** A message the person wants to write anew. Not [inTime]: Claude had read it already, so it stays. */
+class Returned(val item: UserItem, val inTime: Boolean)
+
 data class ChatState(
     val items: List<Item> = emptyList(),
     val asks: List<Ask> = emptyList(),
@@ -51,6 +54,8 @@ data class ChatState(
     val used: Int? = null,
     /** All limits, main ones first. Null until asked for, empty when there is nothing to show for this account. */
     val limits: List<Limit>? = null,
+    /** Taken back to be changed, until the message box has it. */
+    val returned: Returned? = null,
 )
 
 internal fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
@@ -94,7 +99,11 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
     fun notice(text: String, error: Boolean = false, signIn: Boolean = false) { items += NoticeItem(key("n"), text, error, signIn) }
 
     private val cancels = HashMap<String, String>()
-    fun askCancel(requestId: String, uuid: String) { cancels[requestId] = uuid }
+    /** With [edit] the message comes back in [ChatState.returned]. */
+    fun askCancel(requestId: String, uuid: String, edit: Boolean = false) { cancels[requestId] = uuid; if (edit) edits += uuid }
+    private val edits = HashSet<String>()
+    private fun remove(i: Int) { val item = items.removeAt(i) as UserItem; if (edits.remove(item.uuid)) state = state.copy(returned = Returned(item, true)) }
+    fun gotReturned() { state = state.copy(returned = null) }
 
     private val holds = HashMap<String, String>()
     /** Claude Code is asked to give a message back, so it can wait here until everything else is done. */
@@ -121,7 +130,13 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
     }
 
     /** Takes a kept message out; false when it isn't kept here. */
-    fun drop(uuid: String) = items.removeAll { it is UserItem && it.wait == Wait.LATER && it.uuid == uuid }
+    fun drop(uuid: String, edit: Boolean = false): Boolean {
+        val i = items.indexOfFirst { it is UserItem && it.wait == Wait.LATER && it.uuid == uuid }
+        if (i < 0) return false
+        if (edit) edits += uuid
+        remove(i)
+        return true
+    }
 
     /** What to do so Claude reads a message at once: send [send] if there is one, then stop the running step if [stop]. */
     class Now(val send: UserItem?, val stop: Boolean)
@@ -199,7 +214,12 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
             "control_cancel_request" -> answered(m.str("request_id"))
             "control_response" -> m.optJSONObject("response")?.let { r ->
                 cancels.remove(r.str("request_id"))?.let { uuid ->
-                    if (r.optJSONObject("response")?.optBoolean("cancelled") == true) items.removeAll { it is UserItem && it.uuid == uuid } else if (!drop(uuid)) read(uuid)
+                    val i = items.indexOfFirst { it is UserItem && it.uuid == uuid }
+                    if (r.optJSONObject("response")?.optBoolean("cancelled") == true) { if (i >= 0) remove(i) }
+                    else if (!drop(uuid)) {
+                        if (edits.remove(uuid) && i >= 0) state = state.copy(returned = Returned(items[i] as UserItem, false))
+                        read(uuid)
+                    }
                     return null
                 }
                 holds.remove(r.str("request_id"))?.let { uuid ->

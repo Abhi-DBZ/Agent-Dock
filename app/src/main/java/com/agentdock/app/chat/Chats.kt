@@ -202,10 +202,18 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     }
 
     /** Takes back a message Claude hasn't read yet. When it is too late, the message simply stays. */
-    fun cancel(message: UserItem) {
-        if (change { drop(message.uuid) }) return
+    fun cancel(message: UserItem) = takeBack(message, false)
+
+    /** Takes it back to be changed: it comes in [ChatState.returned]. */
+    fun edit(message: UserItem) = takeBack(message, true)
+
+    /** The message box has what came back. */
+    fun gotReturned() = change { gotReturned() }
+
+    private fun takeBack(message: UserItem, edit: Boolean) {
+        if (change { drop(message.uuid, edit) }) return
         val request = control("cancel_async_message").apply { getJSONObject("request").put("message_uuid", message.uuid) }
-        change { askCancel(request.getString("request_id"), message.uuid) }
+        change { askCancel(request.getString("request_id"), message.uuid, edit) }
         post(request)
     }
 

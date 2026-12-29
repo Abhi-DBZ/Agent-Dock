@@ -288,6 +288,32 @@ class ChatTest {
         assertFalse(log.snapshot().busy); assertTrue(log.mine().none { it.queued })
     }
 
+    @Test fun givesAWaitingMessageBackToEdit() {
+        val log = ChatLog()
+        log.user("One", uuid = "a")
+        log.user("Two", photos = 1, pictures = listOf("/p"), uuid = "b"); log.user("Three", uuid = "c"); log.user("Four", uuid = "d"); log.user("Five", uuid = "e")
+        fun texts() = log.snapshot().items.map { (it as UserItem).text }
+        log.askCancel("1", "b", edit = true); log.takenBack("1", true)
+        assertEquals("Two", log.snapshot().returned!!.item.text); assertEquals(listOf("/p"), log.snapshot().returned!!.item.pictures); assertTrue(log.snapshot().returned!!.inTime)
+        assertEquals(listOf("One", "Three", "Four", "Five"), texts())
+        log.gotReturned(); assertEquals(null, log.snapshot().returned)
+        // Too late: it stays, and the person is told.
+        log.askCancel("2", "c", edit = true); log.takenBack("2", false)
+        assertFalse(log.snapshot().returned!!.inTime); assertTrue("Three" in texts())
+        log.gotReturned()
+        // One the app keeps itself comes back at once.
+        log.askHold("3", "d"); log.takenBack("3", true)
+        assertTrue(log.drop("d", edit = true)); assertEquals("Four", log.snapshot().returned!!.item.text)
+        log.gotReturned()
+        // Only cancelled: nothing comes back.
+        log.askCancel("4", "e"); log.takenBack("4", true)
+        assertEquals(null, log.snapshot().returned); assertFalse("Five" in texts())
+
+        assertEquals("Hi\nyou" to listOf("attachments/a b.pdf", "attachments/c.txt"), Words.attached("Hi\nyou\n\nAttached files:\n- attachments/a b.pdf\n- attachments/c.txt"))
+        assertEquals("" to listOf("attachments/a"), Words.attached("Attached files:\n- attachments/a"))
+        assertEquals("Attached files: none" to emptyList<String>(), Words.attached("Attached files: none"))
+    }
+
     @Test fun putsStepsTogether() {
         var n = 0
         fun tool(name: String, vararg input: Pair<String, String>, failed: Boolean = false, result: String? = "ok") = ToolItem("t${n++}", name, JSONObject(input.toMap()), result, failed)

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.14.1
+
+- Edit a message Claude hasn't read yet: it goes back into the message box, with its pictures and files
+
 ## v0.14
 
 - Tidier chats: what Claude does between two texts is one line now, such as "12 commands, 2 files changed". Tap it to see each step. While Claude works, it shows the current step
