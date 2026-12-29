@@ -235,6 +235,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     var opened by remember(chat) { mutableStateOf<File?>(null) }
     val openIt = remember(chat) { { f: File -> opened = f } }
     val looked = remember(state.items) { Steps.pictures(state.items, "/root/projects/${chat.project}") }
+    val made = remember(state.items) { Steps.files(state.items, "/root/projects/${chat.project}") }
     opened?.let { OpenFile(it, File(app.linux.projects, chat.project), picturesOf(state.items, looked, files)) { opened = null } }
     var held by remember { mutableStateOf<Item?>(null) }
     var insert by remember { mutableStateOf<String?>(null) }
@@ -290,11 +291,12 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                     val item = place.items.first()
                     // Only new messages fade in. Growing text must not make the others slide about.
                     Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
-                        // Steps fold away, but not the pictures that came of them.
+                        // Steps fold away, but not the pictures and files that came of them.
                         Column {
                             if (place.isGroup) StepGroup(place, place.key == current)
                             else Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
                             place.items.flatMap { looked[it.key].orEmpty() }.distinct().takeIf { it.isNotEmpty() }?.let { Looked(it) }
+                            place.items.mapNotNull { made[it.key] }.forEach { path -> remember(path) { files(path) }?.let { FileCard(it, Modifier.padding(vertical = 4.dp)) } }
                         }
                     }
                 }

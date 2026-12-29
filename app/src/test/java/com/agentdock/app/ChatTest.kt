@@ -7,6 +7,7 @@ import com.agentdock.app.chat.Doing
 import com.agentdock.app.chat.FileNames
 import com.agentdock.app.chat.Saved
 import com.agentdock.app.chat.Heading
+import com.agentdock.app.chat.Item
 import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Markdown
@@ -334,6 +335,16 @@ class ChatTest {
         assertEquals(listOf("t0", "t2"), shown(UserItem("u", "Draw"), a, b, again, mine, bad))
         assertEquals("it is in the answer", listOf("t2"), shown(UserItem("u", "Draw"), a, b, again, TextItem("x", "Here:\n\n![One](out/a.png)\n")))
         assertEquals("a new version for the next message", listOf("t2"), shown(a, TextItem("x", "![One](/root/projects/x/out/a.png)\n![Two](out/b.png)"), UserItem("v", "Bigger"), again))
+    }
+
+    @Test fun showsFilesOutsideTheSteps() {
+        var n = 0
+        fun write(path: String, failed: Boolean = false) = ToolItem("t${n++}", "Write", JSONObject().put("file_path", path), "ok", failed)
+        fun shown(vararg items: Item) = Steps.files(items.toList(), "/root/projects/x").toSortedMap().values.toList()
+        val page = write("/root/projects/x/page.html"); val again = write("page.html"); val list = write("list.csv")
+        val quiet = arrayOf(write("main.kt"), write("/tmp/note.txt"), write(".hidden/a.txt"), write("bad.txt", true))
+        assertEquals(listOf("/root/projects/x/page.html", "/root/projects/x/list.csv"), shown(UserItem("u", "Make it"), page, again, list, *quiet))
+        assertEquals("the answer has its card", listOf("/root/projects/x/list.csv"), shown(UserItem("u", "Make it"), page, list, TextItem("a", "It is in `page.html`")))
     }
 
     @Test fun putsStepsTogether() {

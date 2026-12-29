@@ -4,7 +4,7 @@
 
 - New side menu: New chat, Projects and Tasks are three buttons in one row, so more chats fit. The open chat stands out, and an Update button next to Settings opens the pop-up
 - Pitch black is less flat: buttons, chats, file cards and the row under the message box are dark grey, on a page that stays black
-- Pictures no longer hide in a group of steps: what Claude makes and looks at is shown open right below, as soon as it is there. When the same picture comes with the answer, you still see it only once
+- What Claude makes for you to look at no longer hides in a group of steps: pictures are shown open right below, and pages, lists and other files that aren't code get their card there. When the answer has the same one, you still see it only once
 
 ## v0.16.1
 

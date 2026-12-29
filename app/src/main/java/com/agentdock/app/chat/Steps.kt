@@ -25,6 +25,28 @@ object Steps {
         return out
     }
 
+    private fun full(p: String, folder: String) = p.trim().removePrefix("file://").let { if (it.startsWith("/")) it else "$folder/${it.removePrefix("./")}" }
+
+    /**
+     * Files Claude wrote for the person to look at, such as a page or a list, by the key of their step. Not source code, nothing outside
+     * [folder], and none that a text to the same message names: it has a card there.
+     */
+    fun files(items: List<Item>, folder: String): Map<String, String> {
+        val out = HashMap<String, String>()
+        val seen = HashSet<String>()
+        val texts = ArrayList<String>()
+        for (i in items.asReversed()) when {
+            i is UserItem && !i.queued -> { seen.clear(); texts.clear() }
+            i is TextItem -> texts += i.text
+            i is ToolItem && i.name == "Write" && i.result != null && !i.failed -> {
+                val path = full(i.input.str("file_path"), folder)
+                val name = path.substringAfterLast('/')
+                if (path.startsWith("$folder/") && "/." !in path && '.' in name && !FileNames.isCode(name) && seen.add(path) && texts.none { name in it }) out[i.key] = path
+            }
+        }
+        return out
+    }
+
     private val PICTURE = Regex("(?m)^\\s*!\\[[^\\]]*]\\(<?([^)>]+)>?\\)")
 
     /**
@@ -32,7 +54,7 @@ object Steps {
      * the same message anyway, nor the person's own. Of one that was made anew several times, only the last. [folder] is where short names belong.
      */
     fun pictures(items: List<Item>, folder: String): Map<String, List<String>> {
-        fun full(p: String) = p.trim().removePrefix("file://").let { if (it.startsWith("/")) it else "$folder/${it.removePrefix("./")}" }
+        fun full(p: String) = full(p, folder)
         val out = HashMap<String, List<String>>()
         val seen = HashSet<String>()
         // From the end, so the newest one counts.
