@@ -49,6 +49,11 @@ class Settings(context: Context) {
     val chatTextSize: StateFlow<Int> = _chatTextSize
     fun setChatTextSize(v: Int) { val s = v.coerceIn(CHAT_TEXT_SIZES); _chatTextSize.value = s; put("chatTextSize", s) }
 
+    private val _cleanDays = int("cleanDays", 7)
+    /** How old files must be for "Clean up", as the user last chose. */
+    val cleanDays: StateFlow<Int> = _cleanDays
+    fun setCleanDays(v: Int) { val s = v.coerceIn(CLEAN_DAYS); _cleanDays.value = s; put("cleanDays", s) }
+
     // What a new chat starts with
     /** "default" (ask first), "acceptEdits" or "plan". */
     var chatMode: String
@@ -114,5 +119,6 @@ class Settings(context: Context) {
         /** The size messages have in the design; other sizes scale from it. */
         const val CHAT_TEXT_SIZE = 16
         val CHAT_TEXT_SIZES = 12..28
+        val CLEAN_DAYS = 2..365
     }
 }

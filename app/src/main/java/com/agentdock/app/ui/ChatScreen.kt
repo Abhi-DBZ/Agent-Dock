@@ -121,6 +121,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -273,7 +277,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
         } ?: ChatTop(name, if (quick || !named) null else chat.project, state, onRename = if (named) ({ sheet = "rename" }) else null, onBack, onMenu, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
             onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
-            onChanges = { sheet = "changes" }, onSave = if (named) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null)
+            onChanges = { sheet = "changes" }, onSave = if (named) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null, onClean = { sheet = "clean" })
         CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, files) }, LocalOpen provides openIt) { Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
@@ -305,6 +309,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     held?.let { item -> MessageSheet(item, onDismiss = { held = null }) { insert = it; typing.requestFocus(); keyboard?.show() } }
     when (sheet) {
         "files" -> FilesSheet(chat) { sheet = "" }
+        "clean" -> CleanUpSheet(chat) { sheet = "" }
         "changes" -> ChangesSheet(chat.project, state.items) { sheet = "" }
         "save" -> SaveChatDialog(name, state.items, files) { sheet = "" }
         "move" -> MoveDialog(chat.project, name, onDismiss = { sheet = "" }) { to -> sheet = ""; onSwitch(app.chats.past(to, chat.id)) }
@@ -364,7 +369,7 @@ internal fun RenameDialog(name: String, onDismiss: () -> Unit, onSave: (String) 
 /** [project] is shown under the chat's name when it belongs to one. Tapping the name renames the chat. */
 @Composable
 private fun ChatTop(name: String, project: String?, state: ChatState, onRename: (() -> Unit)?, onBack: () -> Unit, onMenu: (() -> Unit)?, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit,
-                    onFind: (() -> Unit)?, onFiles: () -> Unit, onGitHub: () -> Unit, onChanges: () -> Unit, onSave: (() -> Unit)?, onMove: (() -> Unit)?) {
+                    onFind: (() -> Unit)?, onFiles: () -> Unit, onGitHub: () -> Unit, onChanges: () -> Unit, onSave: (() -> Unit)?, onMove: (() -> Unit)?, onClean: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     // The same shape, width and colour as the message box at the bottom.
@@ -386,16 +391,40 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
         if (onMenu == null) IconButton(onClick = onPast) { Icon(Icons.Outlined.History, "Past chats") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }) {
-                state.used?.let { DropdownMenuItem({ Text("5-hour limit: $it% used") }, {}, enabled = false) }
-                if (onRename != null) DropdownMenuItem({ Text("Rename chat") }, { menu = false; onRename() }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
-                if (onFind != null) DropdownMenuItem({ Text("Find in chat") }, { menu = false; onFind() }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
-                DropdownMenuItem({ Text("Files") }, { menu = false; onFiles() }, leadingIcon = { Icon(Icons.Outlined.Description, null) })
-                DropdownMenuItem({ Text("What changed") }, { menu = false; onChanges() }, leadingIcon = { Icon(Icons.Outlined.Difference, null) })
-                if (onSave != null) DropdownMenuItem({ Text("Save or share chat") }, { menu = false; onSave() }, leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) })
-                if (onMove != null) DropdownMenuItem({ Text("Move to a project") }, { menu = false; onMove() }, enabled = !state.busy, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) })
-                DropdownMenuItem({ Text("GitHub") }, { menu = false; onGitHub() }, leadingIcon = { Icon(Icons.Outlined.CloudUpload, null) })
-                DropdownMenuItem({ Text("Open terminal") }, { menu = false; onTerminal() }, leadingIcon = { Icon(Icons.Outlined.Terminal, null) })
+            DropdownMenu(menu, { menu = false }, Modifier.width(216.dp), shape = RoundedCornerShape(24.dp), containerColor = cs.surfaceContainerHigh) {
+                @Composable
+                fun row(icon: ImageVector, text: String, enabled: Boolean = true, tint: Color = cs.onSurfaceVariant, go: () -> Unit) =
+                    Row(Modifier.fillMaxWidth().height(40.dp).clickable(enabled = enabled, role = Role.Button) { menu = false; go() }.alpha(if (enabled) 1f else 0.4f).padding(horizontal = 18.dp),
+                        Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+                        Text(text, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                @Composable
+                fun line() = HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 3.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
+                state.used?.let { used ->
+                    Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp).semantics(mergeDescendants = true) {}) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.SpaceBetween) {
+                            Text("5-hour limit", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            Text("$used%", style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
+                        }
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(cs.surfaceContainerHighest)) {
+                            Box(Modifier.fillMaxWidth((used / 100f).coerceIn(0.02f, 1f)).height(4.dp).background(if (used >= 90) cs.error else cs.primary, CircleShape))
+                        }
+                    }
+                }
+                if (onRename != null) row(Icons.Outlined.Edit, "Rename") { onRename() }
+                if (onFind != null) row(Icons.Outlined.Search, "Find in chat") { onFind() }
+                if (onRename != null || onFind != null) line()
+                row(Icons.Outlined.Description, "Files") { onFiles() }
+                row(Icons.Outlined.Difference, "What changed") { onChanges() }
+                if (onSave != null) row(Icons.Outlined.SaveAlt, "Save or share") { onSave() }
+                line()
+                if (onMove != null) row(Icons.Outlined.DriveFileMove, "Move to project", enabled = !state.busy) { onMove() }
+                row(Icons.Outlined.CloudUpload, "GitHub") { onGitHub() }
+                row(Icons.Outlined.Terminal, "Terminal") { onTerminal() }
+                line()
+                // Not while Claude works: it may need the files.
+                row(Icons.Outlined.CleaningServices, "Clean up", enabled = !state.busy, tint = cs.primary) { onClean() }
             }
         }
     }

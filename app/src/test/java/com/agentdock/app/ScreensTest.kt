@@ -31,6 +31,7 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasContentDescription
@@ -156,10 +157,12 @@ class ScreensTest {
         return all[here().single()]
     }
 
-    private fun picture(name: String) {
+    /** With [menu] only the open menu, which has a window of its own. */
+    private fun picture(name: String, menu: Boolean = false) {
         val dir = File(System.getenv("SHOTS") ?: return).apply { mkdirs() }
         val window = org.robolectric.shadows.ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView
-        val bmp = if (window == null) rule.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        val bmp = if (menu) rule.onNode(androidx.compose.ui.test.isPopup()).captureToImage().asAndroidBitmap()
+        else if (window == null) rule.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
         else Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888).also { b -> rule.runOnUiThread { window.draw(android.graphics.Canvas(b)) } }
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -183,6 +186,8 @@ class ScreensTest {
         shows("Save hello.txt?"); picture("2-permission")
         rule.onNodeWithText("Allow").performClick()
         shows("Done"); shows("Ready"); picture("3-finished")
+        rule.onNodeWithContentDescription("More").performClick(); shows("Clean up"); picture("50-menu", menu = true)
+        rule.onNodeWithText("Find in chat").performClick(); rule.onNodeWithContentDescription("Close search").performClick()
         val first = app.chat!!
         assertTrue(Chats.isQuick(first.project))
         rule.onNodeWithContentDescription("New chat").performClick()
@@ -452,7 +457,7 @@ class ScreensTest {
         val saved = File(app.linux.chatFolder("my-website"), "old.jsonl")
         val before = saved.readText()
         rule.onNodeWithContentDescription("More").performClick()
-        rule.onNodeWithText("Rename chat").performClick()
+        rule.onNodeWithText("Rename").performClick()
         shows("Leave it empty"); picture("16-rename")
         rule.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("  My new\n name ")
         rule.onNodeWithText("Save").performClick()
@@ -670,6 +675,39 @@ class ScreensTest {
         rule.waitForIdle()
         runCatching { rule.waitUntil(5_000) { app.chat!!.draft == "Look at this" } }
         assertEquals("Look at this", "${app.chat!!.draft}${if (app.chat === old) "" else " other chat"}${if (app.shared == null) "" else " not taken"}")
+    }
+
+    @Test fun cleansUpOldFilesOnly() {
+        shows("New project")
+        val chat = app.chat!!
+        val dir = File(app.linux.projects, chat.project)
+        val day = 86_400_000L
+        fun file(path: String, days: Int, root: File = dir) = File(root, path).apply { parentFile!!.mkdirs(); writeText("x".repeat(3000)); setLastModified(System.currentTimeMillis() - days * day - 60_000) }
+        val old = file("shots/old.png", 9); val mid = file("shots/mid.png", 3); val note = file("notes.txt", 9); val sent = file("attachments/bill.pdf", 9)
+        val waiting = file("attachments/new.pdf", 0); val code = file("repo/main.kt", 99); File(dir, "repo/.git").mkdirs(); val hidden = file(".keep/x.png", 99)
+        java.nio.file.Files.createSymbolicLink(File(dir, "link.png").toPath(), code.toPath())
+        waiting.setLastModified(System.currentTimeMillis())
+        val all = com.agentdock.app.ui.leftoversOf(chat, app.linux)
+        assertEquals(listOf(listOf(sent), listOf(mid, old), listOf(note)), listOf(all.sent, all.pictures.sortedBy { it.name }, all.others))
+
+        rule.onNodeWithContentDescription("More").performClick(); shows("Clean up")
+        rule.onNodeWithText("Clean up").performClick()
+        shows("7 days"); shows("Delete 1 file,"); picture("51-clean")
+        rule.onNodeWithContentDescription("More days").performClick(); shows("8 days")
+        rule.onNodeWithText("8 days").performClick()
+        rule.onNodeWithContentDescription("Number of days").performTextReplacement("12")
+        shows("Nothing to delete"); picture("53-typed")
+        rule.onNodeWithContentDescription("Number of days").performImeAction(); shows("12 days")
+        assertEquals(12, com.agentdock.app.data.Settings(app).cleanDays.value)
+        rule.onNodeWithText("1 day").performClick(); shows("Delete 2 files,")
+        rule.onNodeWithText("Delete 2 files,", substring = true).performClick(); shows("2 files deleted"); picture("52-cleaned")
+        assertFalse(old.exists() || mid.exists() || old.parentFile!!.exists())
+        assertTrue("nothing else may go", listOf(note, sent, waiting, code, hidden).all { it.isFile })
+
+        // A project's own files are never offered, only what was sent in this chat.
+        val site = File(app.linux.projects, "my-website"); file("logo.png", 99, site); file("attachments/other.txt", 99, site)
+        val work = com.agentdock.app.ui.leftoversOf(app.chats.fresh("my-website"), app.linux)
+        assertEquals(0, work.sent.size + work.pictures.size + work.others.size)
     }
 
     @Test fun keepsScheduledTasks() {

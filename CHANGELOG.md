@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.16
+
+- Clean up, in a chat's menu: delete its old files and keep the messages. Choose 1 day, your own number of days or all, and tick what should go: files you sent, pictures or other files Claude made. In a project only files you sent in that chat can go, never your code
+- The chat's menu is slimmer, in small groups, with your 5-hour limit as a bar
+
 ## v0.15
 
 - Files Claude makes show as cards right in its answer, whatever kind they are: tap to open, save to Downloads or share. In older chats too, as long as the file is still there

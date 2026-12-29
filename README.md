@@ -20,7 +20,7 @@ You write what you want, see each step in plain words, and approve changes with 
   working: *Accept edits*, *Plan*, *Auto* or *Don't ask*.
 - **Projects**: keep files and chats about one thing together. Start empty or copy one from GitHub.
 - **Pictures**: add photos or paste a copied image.
-- **Files**: what Claude makes shows up as a card in the chat. Open it, save it to Downloads or share it.
+- **Files**: what Claude makes shows up as a card in the chat. Open it, save it to Downloads or share it. **Clean up** in the chat's menu deletes old ones.
 - **All chats in one menu**: reopen, carry on or delete them. Several can work at the same time.
 - **Works in the background**, and tells you when Claude is done or needs an answer.
 - **Pick the model**, type `/` for commands, or open the full terminal when you want it.
