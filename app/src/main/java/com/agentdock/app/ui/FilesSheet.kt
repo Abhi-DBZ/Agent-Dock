@@ -122,7 +122,7 @@ internal fun FilesSheet(chat: Chat, onDismiss: () -> Unit) {
             }
         }
     }
-    picture?.let { PictureView(it) { picture = null } }
+    picture?.let { p -> PictureView(p, files.orEmpty().filter(::isPicture)) { picture = null } }
     text?.let { (f, t) ->
         AlertDialog(
             onDismissRequest = { text = null }, title = { Text(f.name) },

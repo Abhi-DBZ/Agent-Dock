@@ -1,0 +1,58 @@
+package com.agentdock.app.chat
+
+/** One place in the chat: a single thing, or everything Claude did between two texts. */
+data class Place(val items: List<Item>) {
+    /** Stays the same while more steps are added. */
+    val key get() = items.first().key
+    val isGroup get() = items.size > 1
+}
+
+/** Puts steps together that follow each other. Plans and questions stay by themselves, because they are for the person to read. */
+object Steps {
+    private val ALONE = setOf("ExitPlanMode", "AskUserQuestion")
+    private val COMMANDS = setOf("Bash", "PowerShell")
+    private val EDITS = setOf("Write", "Edit", "MultiEdit", "NotebookEdit")
+    private val SEARCHES = setOf("Grep", "Glob", "LS", "WebSearch")
+
+    private fun joins(i: Item) = i is ThoughtItem || i is ToolItem && i.name !in ALONE
+
+    fun places(items: List<Item>): List<Place> {
+        val out = ArrayList<Place>()
+        var steps = ArrayList<Item>()
+        fun close() { if (steps.isNotEmpty()) { out += Place(steps); steps = ArrayList() } }
+        for (i in items) if (joins(i)) steps.add(i) else { close(); out += Place(listOf(i)) }
+        close()
+        return out
+    }
+
+    /** Says what a group was about, such as "12 commands, 2 files changed". */
+    fun summary(items: List<Item>): String {
+        val tools = items.filterIsInstance<ToolItem>()
+        if (tools.isEmpty()) return "Thought about it"
+        val (edits, others) = tools.partition { it.name in EDITS }
+        fun path(t: ToolItem) = t.input.str("file_path").ifEmpty { t.input.str("notebook_path") }
+        val good = edits.filter { !it.failed }
+        val counted = listOf(
+            Triple(others.count { it.name in COMMANDS }, "command", "commands"),
+            Triple(good.distinctBy(::path).size, "file changed", "files changed"),
+            Triple(others.filter { it.name == "Read" }.distinctBy(::path).size, "file read", "files read"),
+            Triple(others.count { it.name in SEARCHES }, "search", "searches"),
+            Triple(others.count { it.name == "WebFetch" }, "page read", "pages read"),
+            Triple(others.count { it.name == "Task" || it.name == "Agent" }, "helper", "helpers"),
+        ).filter { it.first > 0 }.map { (n, one, more) -> "$n ${if (n == 1) one else more}" }
+        return if (counted.isEmpty()) "${tools.size} ${if (tools.size == 1) "step" else "steps"}"
+        else if (counted.size <= 3) counted.joinToString(", ") else counted.take(2).joinToString(", ") + " and more"
+    }
+
+    /** The same thing done several times in a row counts as one line. Failed ones stay visible by themselves. */
+    fun runs(items: List<Item>): List<List<Item>> {
+        val out = ArrayList<ArrayList<Item>>()
+        for (i in items) {
+            val last = out.lastOrNull()?.last()
+            if (last is ToolItem && i is ToolItem && last.result != null && i.result != null && last.failed == i.failed && last.name == i.name &&
+                Words.step(last.name, last.input, true) == Words.step(i.name, i.input, true)) out.last().add(i)
+            else out.add(arrayListOf(i))
+        }
+        return out
+    }
+}

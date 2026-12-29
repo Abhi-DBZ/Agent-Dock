@@ -17,6 +17,13 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.percentOffset
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -274,7 +281,13 @@ class ScreensTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Picture to send").fetchSemanticsNodes().isEmpty() }
 
         // As many as you like: the first 20 as pictures, the others as files.
-        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(Uri.fromFile(png))).apply { repeat(22) { addItem(ClipData.Item(Uri.fromFile(png))) } })
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(Uri.fromFile(png))).apply {
+            repeat(22) { n ->
+                val f = File(app.cacheDir, "copied$n.png")
+                f.outputStream().use { o -> Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF000000.toInt() + n * 0x0A0B05); android.graphics.Canvas(this).drawCircle(60f, 60f, 30f, android.graphics.Paint().apply { color = -1 }) }.compress(Bitmap.CompressFormat.PNG, 100, o) }
+                addItem(ClipData.Item(Uri.fromFile(f)))
+            }
+        })
         rule.onNodeWithContentDescription("Add").performClick()
         shows("Paste image"); rule.onNodeWithText("Paste image").performClick()
         rule.waitUntil(20_000) { app.chat!!.draftFiles.size == 3 }
@@ -285,6 +298,30 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Send").performClick()
         shows("Attached files:"); picture("11-sent")
         assertEquals(20, app.chat!!.state.value.items.filterIsInstance<com.agentdock.app.chat.UserItem>().first().photos)
+
+        // Swiping goes through all pictures of the chat, except while one is zoomed in.
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Your picture").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithContentDescription("Your picture").onFirst().performClick()
+        fun open(n: Int) = rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Picture $n of 20").fetchSemanticsNodes().size == 1 && rule.onAllNodesWithText("$n of 20").fetchSemanticsNodes().size == 1 }
+        fun zoomed() = rule.onAllNodes(hasStateDescription("Zoomed in")).fetchSemanticsNodes().isNotEmpty()
+        fun viewer() = rule.onNode(hasStateDescription("Zoomed in") or hasStateDescription("Whole picture"))
+        open(1); assertFalse(zoomed())
+        viewer().performTouchInput { swipeLeft() }
+        open(2); picture("47-swiped")
+        viewer().performTouchInput { doubleClick(percentOffset(0.2f, 0.45f)) }
+        rule.waitUntil(5_000) { zoomed() }; rule.waitForIdle(); picture("48-zoomed")
+        viewer().performTouchInput { swipeLeft() }
+        rule.waitForIdle(); open(2); assertTrue(zoomed())
+        viewer().performTouchInput { doubleClick() }
+        rule.waitUntil(5_000) { !zoomed() }; rule.waitForIdle()
+        viewer().performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(200f, 0f), center + Offset(40f, 0f), center + Offset(200f, 0f)) }
+        rule.waitUntil(5_000) { zoomed() }
+        viewer().performTouchInput { doubleClick() }
+        rule.waitUntil(5_000) { !zoomed() }; rule.waitForIdle()
+        viewer().performTouchInput { swipeRight() }
+        open(1)
+        rule.onNodeWithContentDescription("Close").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("1 of 20").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun looksRightInTheNewColours() {
@@ -312,6 +349,9 @@ class ScreensTest {
         shows("Portfolio page")
         seen("Portfolio page").performClick()
         shows("Your page is ready"); picture("7-past-chat")
+        gone("Changed style.css")
+        rule.onNodeWithText("1 command, 2 files changed").performClick()
+        shows("Start a small web server"); picture("8-steps")
         rule.onNodeWithText("Changed style.css", substring = true).performClick()
         rule.waitForIdle(); picture("8-details")
         rule.onNodeWithContentDescription("Back").performClick()

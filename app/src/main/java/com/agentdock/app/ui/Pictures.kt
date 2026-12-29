@@ -9,7 +9,25 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Job
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +74,9 @@ import java.io.File
 /** Finds the file behind a path Claude wrote, as seen from the chat being shown. */
 val LocalFile = staticCompositionLocalOf<(String) -> File?> { { null } }
 
+/** Every picture in the chat being shown, oldest first. */
+val LocalPictures = staticCompositionLocalOf<() -> List<File>> { { emptyList() } }
+
 private val PICTURES = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 internal fun isPicture(f: File) = f.extension.lowercase() in PICTURES
 
@@ -81,25 +102,91 @@ internal fun Picture(file: File, about: String, modifier: Modifier = Modifier, h
         Shown.Loading -> Box(modifier.heightIn(min = 48.dp))
         Shown.Broken -> Text("This picture can't be shown: ${file.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
     }
-    if (large) PictureView(file) { large = false }
+    if (large) PictureView(file, LocalPictures.current()) { large = false }
 }
 
-/** The whole screen for one picture: pinch to zoom, drag to move. */
+private const val CLOSE = 2.5f
+
+/** The whole screen for one picture: swipe for the ones [among] which it is, double tap or pinch to zoom, drag to move. */
 @Composable
-internal fun PictureView(file: File, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+internal fun PictureView(file: File, among: List<File> = emptyList(), onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // As it was when opened, so nothing moves while someone looks.
+    val files = remember { among.takeIf { l -> l.any { it.path == file.path } } ?: listOf(file) }
+    val pager = rememberPagerState(files.indexOfFirst { it.path == file.path }.coerceAtLeast(0)) { files.size }
+    var zoomed by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, userScrollEnabled = !zoomed) { n ->
+            Zoomable(files[n], "Picture ${n + 1} of ${files.size}", shown = pager.settledPage == n) { if (pager.currentPage == n) zoomed = it }
+        }
+        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (files.size > 1) "${pager.currentPage + 1} of ${files.size}" else "", Modifier.weight(1f).padding(start = 12.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
+            IconButton(onClick = { scope.launch { ctx.share(files[pager.currentPage]) } }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
+        }
+    }
+}
+
+@Composable
+private fun Zoomable(file: File, about: String, shown: Boolean, onZoomed: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val bmp by produceState<Bitmap?>(null, file.path) { value = decode(file, 3000) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var move by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
-        detectTransformGestures { _, pan, z, _ -> zoom = (zoom * z).coerceIn(1f, 8f); move = if (zoom == 1f) Offset.Zero else move + pan }
-    }) {
-        bmp?.let { Image(it.asImageBitmap(), "Picture", Modifier.fillMaxSize().graphicsLayer(zoom, zoom, translationX = move.x, translationY = move.y), contentScale = ContentScale.Fit) }
-        Row(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp)) {
-            IconButton(onClick = { scope.launch { ctx.share(file) } }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    var moving by remember { mutableStateOf<Job?>(null) }
+
+    /** Keeps the picture's edges from coming inside the screen's. */
+    fun within(to: Offset, z: Float): Offset {
+        val b = bmp ?: return Offset.Zero
+        val fit = minOf(box.width.toFloat() / b.width, box.height.toFloat() / b.height)
+        val x = maxOf(0f, (b.width * fit * z - box.width) / 2)
+        val y = maxOf(0f, (b.height * fit * z - box.height) / 2)
+        return Offset(to.x.coerceIn(-x, x), to.y.coerceIn(-y, y))
+    }
+    /** Zooms so that what is under [at] stays there. */
+    fun change(to: Float, at: Offset, pan: Offset = Offset.Zero) {
+        val z = to.coerceIn(1f, 8f)
+        val from = at - Offset(box.width / 2f, box.height / 2f)
+        move = within((move - from) * (z / zoom) + from + pan, z)
+        zoom = z
+        onZoomed(z > 1f)
+    }
+    LaunchedEffect(shown) { if (!shown) { moving?.cancel(); zoom = 1f; move = Offset.Zero } else onZoomed(zoom > 1f) }
+
+    Box(Modifier.fillMaxSize().onSizeChanged { box = it }
+        .semantics { stateDescription = if (zoom > 1f) "Zoomed in" else "Whole picture" }
+        .pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { at ->
+                moving?.cancel()
+                val to = if (zoom > 1.05f) 1f else CLOSE
+                moving = scope.launch { animate(zoom, to, animationSpec = tween(220)) { z, _ -> change(z, at) } }
+            })
         }
+        .pointerInput(Unit) {
+            // One finger on a whole picture is left to the pages around it.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                var past = false
+                var pulled = Offset.Zero
+                do {
+                    val e = awaitPointerEvent()
+                    val two = e.changes.count { it.pressed } > 1
+                    if (two || zoom > 1f) {
+                        val pan = e.calculatePan()
+                        pulled += pan
+                        if (two || pulled.getDistance() > viewConfiguration.touchSlop) { if (!past) moving?.cancel(); past = true }
+                        if (past) {
+                            val at = e.calculateCentroid(useCurrent = false)
+                            if (at.isSpecified) change(zoom * e.calculateZoom(), at, pan)
+                            e.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    }
+                } while (e.changes.any { it.pressed })
+            }
+        }, contentAlignment = Alignment.Center) {
+        bmp?.let { Image(it.asImageBitmap(), about, Modifier.fillMaxSize().graphicsLayer(zoom, zoom, translationX = move.x, translationY = move.y), contentScale = ContentScale.Fit) }
     }
 }
 

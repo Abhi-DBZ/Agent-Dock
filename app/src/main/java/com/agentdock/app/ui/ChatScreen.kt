@@ -59,6 +59,10 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.foundation.layout.offset
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.agentdock.app.chat.Block
+import com.agentdock.app.chat.Markdown
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -182,6 +186,8 @@ import com.agentdock.app.chat.Item
 import com.agentdock.app.chat.NoticeItem
 import com.agentdock.app.chat.PastChat
 import com.agentdock.app.chat.Photo
+import com.agentdock.app.chat.Place
+import com.agentdock.app.chat.Steps
 import com.agentdock.app.chat.TextItem
 import com.agentdock.app.chat.ThoughtItem
 import com.agentdock.app.chat.ToolItem
@@ -243,9 +249,12 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     /** Files Claude changed for the newest message, once it is done. */
     val turn = remember(state.items, state.busy) { if (state.busy) emptyList() else Words.changes(state.items.filterNot { it is UserItem && it.queued }.takeLastWhile { it !is UserItem }) }
     LaunchedEffect(hits, at) {
-        val i = state.items.asReversed().indexOfFirst { it.key == hits.getOrNull(at) }
+        val i = Steps.places(state.items).asReversed().indexOfFirst { it.key == hits.getOrNull(at) }
         if (i >= 0) list.scrollToItem(i + if (state.busy && state.asks.isEmpty() || turn.isNotEmpty()) 1 else 0)
     }
+    val places = remember(state.items) { Steps.places(state.items) }
+    /** The steps Claude is taking now, if that is what it does. */
+    val current = if (state.busy) places.lastOrNull { (it.items.last() as? UserItem)?.queued != true }?.takeIf { it.isGroup }?.key else null
     val answers = remember(state.items, state.busy) { finalTexts(state.items, state.busy) }
     val scrolledUp by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
 
@@ -262,15 +271,17 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
             onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
             onChanges = { sheet = "changes" }, onSave = if (named) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null)
-        CompositionLocalProvider(LocalFile provides files) { Box(Modifier.weight(1f).fillMaxWidth()) {
+        CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, files) }) { Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
-                if (state.busy && state.asks.isEmpty()) item("busy") { Working(state) }
+                if (state.busy && state.asks.isEmpty()) item("busy") { Working(state, current != null) }
                 if (turn.isNotEmpty()) item("changed") { Changed(turn) { sheet = "changes" } }
-                items(state.items.asReversed(), key = { it.key }) { item ->
+                items(places.asReversed(), key = { it.key }) { place ->
+                    val item = place.items.first()
                     // Only new messages fade in. Growing text must not make the others slide about.
                     Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
-                        Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
+                        if (place.isGroup) StepGroup(place, place.key == current)
+                        else Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
                     }
                 }
             } }
@@ -483,12 +494,10 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
             MarkdownView(item.text, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = if (answer) 0.dp else 8.dp))
             if (answer) AnswerButtons(item.text)
         }
-        is ThoughtItem -> Expandable(Icons.Outlined.Lightbulb, if (item.live) "Thinking" else "Thought about it", item.live, false) {
-            SelectionContainer { Text(item.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
-        }
+        is ThoughtItem -> Thought(item)
         is ToolItem -> Column {
             Step(item)
-            item.pictures.forEach { Picture(File(it), "Picture Claude looked at", Modifier.padding(vertical = 6.dp), 200.dp) }
+            Looked(item.pictures)
         }
         is NoticeItem -> if (item.error) Surface(shape = RoundedCornerShape(18.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(16.dp)) {
@@ -524,8 +533,70 @@ private fun icon(tool: String) = when (tool) {
     else -> Icons.Outlined.Build
 }
 
+/** Every picture in the chat, oldest first, to swipe through. */
+private fun picturesOf(items: List<Item>, file: (String) -> File?): List<File> = items.flatMap { i ->
+    when (i) {
+        is UserItem -> i.pictures.map(::File)
+        is ToolItem -> i.pictures.map(::File)
+        is TextItem -> if ("![" !in i.text) emptyList() else Markdown.parse(i.text).filterIsInstance<Block.Image>().filter { !it.src.startsWith("http") }.mapNotNull { file(it.src) }
+        else -> emptyList()
+    }
+}.distinctBy { it.path }
+
+/** Pictures Claude looked at; many go side by side. */
 @Composable
-private fun Step(t: ToolItem) {
+private fun Looked(pictures: List<String>) {
+    if (pictures.size <= 2) pictures.forEach { Picture(File(it), "Picture Claude looked at", Modifier.padding(vertical = 6.dp), 200.dp) }
+    else LazyRow(Modifier.padding(vertical = 6.dp).height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(pictures) { Picture(File(it), "Picture Claude looked at", height = 140.dp, sharp = 500) } }
+}
+
+/** Everything Claude did between two texts, as one line; tap to see each step. [live]: it is still at it. */
+@Composable
+private fun StepGroup(place: Place, live: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    var open by rememberSaveable { mutableStateOf(false) }
+    val tools = place.items.filterIsInstance<ToolItem>()
+    val failed = tools.count { it.failed }
+    val last = tools.lastOrNull()
+    val title = if (live && last != null) Words.step(last.name, last.input, last.result != null) else if (live) "Thinking" else remember(place) { Steps.summary(place.items) }
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
+            Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide steps" else "Show steps") { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (live) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Outlined.DoneAll, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = if (live || open) cs.onSurface else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+                if (live) { if (tools.size > 1) Text("${tools.size}", style = MaterialTheme.typography.labelMedium, color = cs.outline) }
+                else if (failed > 0) Text("$failed failed", style = MaterialTheme.typography.labelMedium, color = cs.error)
+                val turned by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+                Icon(Icons.Outlined.ExpandMore, null, Modifier.padding(start = 8.dp).size(18.dp).rotate(turned), tint = cs.outline)
+            }
+            if (open) Column(Modifier.padding(bottom = 6.dp)) {
+                remember(place) { Steps.runs(place.items) }.forEach { run ->
+                    val first = run.first()
+                    key(first.key) {
+                        if (first is ThoughtItem) Thought(first, plain = true)
+                        else if (first is ToolItem && run.size == 1) Step(first, plain = true)
+                        else if (first is ToolItem) Expandable(icon(first.name), Words.step(first.name, first.input, true) + "  ${run.size} times", false, first.failed, plain = true) {
+                            Column { run.forEach { key(it.key) { Step(it as ToolItem, plain = true, apart = true) } } }
+                        }
+                    }
+                }
+            }
+        }
+        // Pictures are worth seeing without opening anything.
+        Looked(tools.flatMap { it.pictures })
+    }
+}
+
+@Composable
+private fun Thought(t: ThoughtItem, plain: Boolean = false) = Expandable(Icons.Outlined.Lightbulb, if (t.live) "Thinking" else "Thought about it", t.live, false, plain) {
+    SelectionContainer { Text(t.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** [plain]: inside a group. [apart]: among others with the same name, so it is called by what sets it apart. */
+@Composable
+private fun Step(t: ToolItem, plain: Boolean = false, apart: Boolean = false) {
     val done = t.result != null
     val diff = remember(t.input) { Words.diff(t.name, t.input) }
     val added = diff.count { it.sign == '+' }
@@ -535,7 +606,8 @@ private fun Step(t: ToolItem) {
         t.steps > 0 -> "  ${t.steps} steps"
         else -> ""
     }
-    Expandable(icon(t.name), Words.step(t.name, t.input, done) + extra, !done, t.failed) {
+    val own = if (apart) Words.detail(t.name, t.input).lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(120) else null
+    Expandable(icon(t.name), (own ?: Words.step(t.name, t.input, done)) + extra, !done, t.failed, plain) {
         if (t.name == "ExitPlanMode") MarkdownView(t.input.optString("plan"))
         Words.detail(t.name, t.input).takeIf { it.isNotBlank() }?.let { Mono(it.take(4000)) }
         if (diff.isNotEmpty()) DiffView(diff)
@@ -545,10 +617,10 @@ private fun Step(t: ToolItem) {
 
 /** One quiet line for something Claude did; tap to see the details. */
 @Composable
-private fun Expandable(icon: ImageVector, title: String, live: Boolean, failed: Boolean, content: @Composable () -> Unit) {
+private fun Expandable(icon: ImageVector, title: String, live: Boolean, failed: Boolean, plain: Boolean = false, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
+    Column(if (plain) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (live) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             else Icon(if (failed) Icons.Outlined.ErrorOutline else icon, if (failed) "Didn't work" else null, Modifier.size(18.dp), tint = if (failed) cs.error else cs.onSurfaceVariant)
@@ -586,10 +658,10 @@ internal fun DiffView(lines: List<DiffLine>) {
 }
 
 @Composable
-private fun Working(state: ChatState) {
-    // A running step already shows its own spinner.
+private fun Working(state: ChatState, grouped: Boolean) {
+    // A running step already shows its own spinner, and so does a group of them.
     val last = state.items.lastOrNull()
-    if (last is ToolItem && last.result == null || last is TextItem && last.live) { Spacer(Modifier.height(8.dp)); return }
+    if (grouped || last is ToolItem && last.result == null || last is TextItem && last.live) { Spacer(Modifier.height(8.dp)); return }
     Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         Text("Thinking", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))

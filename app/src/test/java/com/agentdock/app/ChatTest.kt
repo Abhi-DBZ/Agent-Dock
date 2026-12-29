@@ -9,7 +9,9 @@ import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Markdown
 import com.agentdock.app.chat.NoticeItem
+import com.agentdock.app.chat.Steps
 import com.agentdock.app.chat.TextItem
+import com.agentdock.app.chat.ThoughtItem
 import com.agentdock.app.chat.ToolItem
 import com.agentdock.app.chat.UserItem
 import com.agentdock.app.chat.Wait
@@ -284,6 +286,24 @@ class ChatTest {
         log.accept(json("{'type':'user','isReplay':true,'uuid':'${sent.send!!.uuid}','message':{'role':'user','content':'third'}}"))
         log.accept(json("{'type':'result','result':'Done','queued_turn_count':0}"))
         assertFalse(log.snapshot().busy); assertTrue(log.mine().none { it.queued })
+    }
+
+    @Test fun putsStepsTogether() {
+        var n = 0
+        fun tool(name: String, vararg input: Pair<String, String>, failed: Boolean = false, result: String? = "ok") = ToolItem("t${n++}", name, JSONObject(input.toMap()), result, failed)
+        fun look() = tool("Bash", "command" to "look $n", "description" to "Look at the build")
+        val steps = listOf(tool("Edit", "file_path" to "/a/x.kt"), tool("Edit", "file_path" to "/a/x.kt"), tool("Write", "file_path" to "/a/y.kt"), look(), ThoughtItem("h", "Hm"),
+            look(), look(), tool("Bash", "command" to "look", "description" to "Look at the build", failed = true), look())
+        val items = listOf(UserItem("u", "Build it"), TextItem("a", "Yes")) + steps + TextItem("b", "Done") + tool("Bash", "command" to "x") + tool("ExitPlanMode") + tool("Read", "file_path" to "/a")
+        val places = Steps.places(items)
+        assertEquals("nothing is lost or moved", items, places.flatMap { it.items })
+        assertEquals(listOf(1, 1, steps.size, 1, 1, 1, 1), places.map { it.items.size })
+        assertEquals("the key stays while steps are added", "t0", places[2].key)
+        assertEquals("5 commands, 2 files changed", Steps.summary(steps))
+        assertEquals(listOf(2, 1, 1, 1, 2, 1, 1), Steps.runs(steps).map { it.size })
+        assertEquals("1 step", Steps.summary(listOf(ThoughtItem("h", "Hm"), tool("TodoWrite"))))
+        assertEquals("Thought about it", Steps.summary(listOf(ThoughtItem("h", "Hm"), ThoughtItem("i", "Hm"))))
+        assertEquals("1 command, 1 file read and more", Steps.summary(listOf(look(), tool("Read", "file_path" to "/a"), tool("Grep"), tool("WebFetch"))))
     }
 
     @Test fun keepsPicturesAndReadsThemInText() {
