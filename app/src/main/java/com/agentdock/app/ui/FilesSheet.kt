@@ -1,5 +1,17 @@
 package com.agentdock.app.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.text.format.DateUtils
@@ -60,7 +72,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private const val MOST = 300
+private const val MOST = 2000
 private val SKIPPED = setOf("node_modules", "attachments", "__pycache__", "build", "dist", "venv")
 
 /** The files in a chat's own folder, without what the user sent, hidden ones and those that tools put there. Folders that [enter] refuses are left out. Reads the disk. */
@@ -91,6 +103,23 @@ internal fun filesOfAll(chats: List<PastChat>, linux: Linux): List<Found> {
     }.sortedWith(compareByDescending<Triple<Found, Long, String>> { it.second }.thenBy { it.third }).take(MOST).map { it.first }
 }
 
+private val PAPERS = setOf("pdf", "doc", "docx", "odt", "rtf", "txt", "md", "xls", "xlsx", "ods", "csv", "tsv", "ppt", "pptx", "odp", "epub")
+
+/** What the filter calls a file, in the order it offers them. */
+internal enum class Kind(val label: String) {
+    PICTURES("Pictures"), VIDEOS("Videos"), DOCUMENTS("Documents"), PAGES("Pages"), CODE("Code"), OTHER("Other");
+    companion object {
+        fun of(f: File): Kind = when {
+            isPicture(f) || f.extension.lowercase() == "svg" -> PICTURES
+            isVideo(f) -> VIDEOS
+            f.extension.lowercase() in PAPERS -> DOCUMENTS
+            f.extension.lowercase() in setOf("html", "htm") -> PAGES
+            FileNames.isCode(f.name) -> CODE
+            else -> OTHER
+        }
+    }
+}
+
 /** With [all] the files of every chat. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,12 +135,38 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
         }.getOrDefault(emptyList()) }
     }
     var opened by remember { mutableStateOf<Found?>(null) }
+    var kind by remember { mutableStateOf<Kind?>(null) }
+    /** What is looked for in the names of files and chats; null when the search is closed. */
+    var query by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(if (all) "Files from all chats" else "Files", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        val list = files
-        if (list == null || list.isEmpty()) Text(if (list == null) "Looking for files" else "Files Claude makes in ${if (all) "your chats" else "this chat"} show up here.",
-            color = cs.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-        else LazyColumn(Modifier.padding(horizontal = 12.dp)) {
+        val every = files.orEmpty()
+        // The search takes the title's place, as it does in the side menu.
+        val q = query
+        if (q != null) Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp).clip(CircleShape).background(cs.surfaceContainerHighest).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+            SearchField(q, { query = it }, Modifier.weight(1f), "Search files") { query = null }
+        }
+        else Row(Modifier.padding(start = 24.dp, end = 16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (all) "Files from all chats" else "Files", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (every.isNotEmpty()) FilledTonalIconButton(onClick = { query = "" }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
+                Icon(Icons.Outlined.Search, "Search files")
+            }
+        }
+        // Only what there is; one kind alone needs no filter.
+        val kinds = remember(files) { every.map { Kind.of(it.file) }.distinct().sorted() }
+        if (kinds.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+            (listOf<Kind?>(null) + kinds).forEach { k ->
+                Box(Modifier.heightIn(min = 34.dp).clip(CircleShape).background(if (kind == k) cs.primary else cs.surfaceContainerHighest).selectable(kind == k, role = Role.RadioButton) { kind = k }.padding(horizontal = 14.dp), Alignment.Center) {
+                    Text(k?.label ?: "All", style = MaterialTheme.typography.labelLarge, color = if (kind == k) cs.onPrimary else cs.onSurface)
+                }
+            }
+        }
+        val list = remember(files, q, kind) { files?.filter { (kind == null || Kind.of(it.file) == kind) && (q.isNullOrBlank() || it.file.name.contains(q.trim(), true) || it.where.contains(q.trim(), true)) } }
+        // Fewer results must not make the page shrink, or the filter would move away from the finger.
+        val steady = if (every.size > 6 || q != null) Modifier.fillMaxSize() else Modifier
+        if (list == null || list.isEmpty()) Text(if (list == null) "Looking for files" else if (every.isNotEmpty()) "No file like that" else "Files Claude makes in ${if (all) "your chats" else "this chat"} show up here.",
+            color = cs.onSurfaceVariant, modifier = steady.padding(24.dp))
+        else LazyColumn(steady.padding(horizontal = 12.dp)) {
             items(list, key = { it.file.path }) { found ->
                 val f = found.file
                 Row(Modifier.fillMaxWidth().clickable { opened = found }.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {

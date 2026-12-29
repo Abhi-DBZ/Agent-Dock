@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.4
+
+- Files, on the start page and in a chat, can be searched by name and filtered: Pictures, Videos, Documents, Pages, Code and Other. On the start page the search finds the name of a chat too
+
 ## v0.18.3
 
 - Files in the menu of the start page lists the files from all your chats and projects, newest first, with the name of the chat. Source code and copied repositories are left out

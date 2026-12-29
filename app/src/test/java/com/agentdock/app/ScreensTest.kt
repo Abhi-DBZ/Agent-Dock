@@ -596,16 +596,22 @@ class ScreensTest {
         File(app.linux.chatFolder("chat-33333333").apply { mkdirs() }, "33333333-0000-4000-8000-000000000000.jsonl").writeText(
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Plan it\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"Trip to the sea\"}")
         fun put(f: File, age: Int) { f.parentFile!!.mkdirs(); f.writeText("Pack a towel"); f.setLastModified(1_700_000_000_000 - age * 60_000L) }
-        put(File(chat, "packing.txt"), 0); put(File(chat, "helper.py"), 1); put(File(chat, "copied/.git/HEAD"), 1); put(File(chat, "copied/readme.txt"), 1)
+        put(File(chat, "packing.txt"), 0); put(File(chat, "helper.py"), 1); put(File(chat, "map.html"), 3); put(File(chat, "copied/.git/HEAD"), 1); put(File(chat, "copied/readme.txt"), 1)
         put(File(app.linux.projects, "my-website/plan.md"), 2)
         val all = com.agentdock.app.ui.filesOfAll(app.chats.recent(), app.linux)
-        assertEquals("no code, and nothing from a copied repository", listOf("packing.txt" to "Trip to the sea", "plan.md" to "my-website"),
+        assertEquals("no code, and nothing from a copied repository", listOf("packing.txt" to "Trip to the sea", "plan.md" to "my-website", "map.html" to "Trip to the sea"),
             all.map { it.file.name to it.where }.filter { it.first != "keep.txt" })
         shows("What should we work on?")
         rule.onNodeWithContentDescription("More").performClick(); shows("GitHub"); shows("Terminal"); picture("62-start-menu", menu = true)
         rule.onNodeWithText("What changed").assertDoesNotExist(); rule.onNodeWithText("Clean up").assertDoesNotExist()
         rule.onNodeWithText("Files").performClick()
         shows("Files from all chats"); shows("packing.txt"); shows("plan.md"); picture("63-all-files")
+        rule.onNodeWithContentDescription("Search files").performClick()
+        rule.onNode(hasSetTextAction() and hasContentDescription("Search files")).performTextInput("WEBSITE"); gone("packing.txt"); shows("plan.md")
+        rule.onNode(hasSetTextAction() and hasContentDescription("Search files")).performTextReplacement("nowhere"); shows("No file like that")
+        rule.onNodeWithContentDescription("Clear search").performClick(); shows("packing.txt")
+        rule.onNodeWithText("Pages").performClick(); gone("packing.txt"); shows("map.html"); picture("64-filter")
+        rule.onNodeWithText("All").performClick(); shows("packing.txt")
         rule.onNodeWithText("packing.txt").performClick(); shows("Pack a towel")
     }
 

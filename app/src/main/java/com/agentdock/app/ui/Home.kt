@@ -280,14 +280,14 @@ private fun RowScope.MenuTile(icon: ImageVector, text: String, tint: Color = Mat
 
 /** Takes the place of the "Chats" line, so searching needs no room of its own. */
 @Composable
-internal fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier, onClose: () -> Unit) {
+internal fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier, hint: String = "Search chats", onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Box(modifier) {
-        if (query.isEmpty()) Text("Search chats", style = style, color = cs.onSurfaceVariant)
-        BasicTextField(query, onChange, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search chats" }, singleLine = true,
+        if (query.isEmpty()) Text(hint, style = style, color = cs.onSurfaceVariant)
+        BasicTextField(query, onChange, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint }, singleLine = true,
             textStyle = style.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary))
     }
     IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Clear search", tint = cs.onSurfaceVariant) }
