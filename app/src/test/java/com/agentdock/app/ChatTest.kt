@@ -326,6 +326,16 @@ class ChatTest {
         assertEquals(listOf("One", "Two", "a", "b"), FileNames.lines(Markdown.parse("One\n\n- Two\n\n```\nx.pdf\n```\n\n| a | b |\n|---|---|")))
     }
 
+    @Test fun showsPicturesOutsideTheSteps() {
+        var n = 0
+        fun look(path: String, failed: Boolean = false) = ToolItem("t${n++}", "Read", JSONObject().put("file_path", path), "ok", failed, pictures = listOf("kept-$path"))
+        fun shown(vararg items: Item) = Steps.pictures(items.toList(), "/root/projects/x").keys.sorted()
+        val a = look("/root/projects/x/out/a.png"); val b = look("out/b.png"); val again = look("/root/projects/x/out/b.png"); val mine = look("/root/projects/x/attachments/me.jpg"); val bad = look("c.png", true)
+        assertEquals(listOf("t0", "t2"), shown(UserItem("u", "Draw"), a, b, again, mine, bad))
+        assertEquals("it is in the answer", listOf("t2"), shown(UserItem("u", "Draw"), a, b, again, TextItem("x", "Here:\n\n![One](out/a.png)\n")))
+        assertEquals("a new version for the next message", listOf("t2"), shown(a, TextItem("x", "![One](/root/projects/x/out/a.png)\n![Two](out/b.png)"), UserItem("v", "Bigger"), again))
+    }
+
     @Test fun putsStepsTogether() {
         var n = 0
         fun tool(name: String, vararg input: Pair<String, String>, failed: Boolean = false, result: String? = "ok") = ToolItem("t${n++}", name, JSONObject(input.toMap()), result, failed)

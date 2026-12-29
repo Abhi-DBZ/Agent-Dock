@@ -146,6 +146,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -233,7 +234,8 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     val files = remember(chat) { { path: String -> app.linux.file(chat.where(path), chat.project) } }
     var opened by remember(chat) { mutableStateOf<File?>(null) }
     val openIt = remember(chat) { { f: File -> opened = f } }
-    opened?.let { OpenFile(it, File(app.linux.projects, chat.project), picturesOf(state.items, files)) { opened = null } }
+    val looked = remember(state.items) { Steps.pictures(state.items, "/root/projects/${chat.project}") }
+    opened?.let { OpenFile(it, File(app.linux.projects, chat.project), picturesOf(state.items, looked, files)) { opened = null } }
     var held by remember { mutableStateOf<Item?>(null) }
     var insert by remember { mutableStateOf<String?>(null) }
     /** What is looked for in this chat; null when the search is closed. */
@@ -279,7 +281,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
             onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
             onChanges = { sheet = "changes" }, onSave = if (named && !state.older) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null, onClean = { sheet = "clean" })
-        CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, files) }, LocalOpen provides openIt) { Box(Modifier.weight(1f).fillMaxWidth()) {
+        CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, looked, files) }, LocalOpen provides openIt, LocalLooked provides looked) { Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Waiting() else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state, current != null) }
@@ -288,8 +290,12 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                     val item = place.items.first()
                     // Only new messages fade in. Growing text must not make the others slide about.
                     Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
-                        if (place.isGroup) StepGroup(place, place.key == current)
-                        else Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
+                        // Steps fold away, but not the pictures that came of them.
+                        Column {
+                            if (place.isGroup) StepGroup(place, place.key == current)
+                            else Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
+                            place.items.flatMap { looked[it.key].orEmpty() }.distinct().takeIf { it.isNotEmpty() }?.let { Looked(it) }
+                        }
                     }
                 }
                 if (state.older) item("older") { Box(Modifier.fillMaxWidth().padding(vertical = 16.dp).semantics { contentDescription = "Loading older messages" }, Alignment.Center) { Dots() } }
@@ -455,8 +461,13 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, onType: () -> Unit, onNew
         else Text("Claude can read, write and run files in ${chat.project}.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         if (saved.isNotEmpty()) Appear { Column {
-            Text("Recent chats", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 24.dp, bottom = 4.dp))
-            saved.forEach { p -> ChatRow(p, current = false, acting, dots = false, showProject = quick) { onSwitch(app.chats.past(p.project, p.id)) } }
+            Text("Recent chats", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                saved.forEachIndexed { n, p ->
+                    if (n > 0) HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
+                    ChatRow(p, current = false, acting, dots = false, showProject = quick) { onSwitch(app.chats.past(p.project, p.id)) }
+                }
+            }
         } }
     }
     ChatDialogs(acting, chat, onSwitch, onChanged)
@@ -573,14 +584,18 @@ private fun icon(tool: String) = when (tool) {
     else -> Icons.Outlined.Build
 }
 
-/** The pictures sent by either side, oldest first, to swipe through. Not those Claude only looked at: they are often the same ones. */
-private fun picturesOf(items: List<Item>, file: (String) -> File?): List<File> = items.flatMap { i ->
+/** The pictures sent by either side, oldest first, to swipe through. [looked]: those of Claude's steps that are shown. */
+private fun picturesOf(items: List<Item>, looked: Map<String, List<String>>, file: (String) -> File?): List<File> = items.flatMap { i ->
     when (i) {
         is UserItem -> i.pictures.map(::File)
+        is ToolItem -> looked[i.key].orEmpty().map(::File)
         is TextItem -> if ("![" !in i.text) emptyList() else Markdown.parse(i.text).filterIsInstance<Block.Image>().filter { !it.src.startsWith("http") }.mapNotNull { file(it.src) }
         else -> emptyList()
     }
 }.distinctBy { it.path }
+
+/** Pictures of steps that are shown under them, open for all to see: [Steps.pictures]. */
+private val LocalLooked = compositionLocalOf { emptyMap<String, List<String>>() }
 
 /** Pictures Claude looked at; many go side by side. */
 @Composable
@@ -648,8 +663,8 @@ private fun Step(t: ToolItem, plain: Boolean = false, apart: Boolean = false) {
         if (t.name == "ExitPlanMode") MarkdownView(t.input.optString("plan"))
         Words.detail(t.name, t.input).takeIf { it.isNotBlank() }?.let { Mono(it.take(4000)) }
         if (diff.isNotEmpty()) DiffView(diff)
-        // Only in here: what Claude means to show comes with its answer, and would be there twice.
-        Looked(t.pictures)
+        // Only what isn't shown outside already.
+        if (t.key !in LocalLooked.current) Looked(t.pictures)
         t.result?.takeIf { it.isNotBlank() && diff.isEmpty() || t.failed && !t.result.isNullOrBlank() }?.let { Mono(it) }
     }
 }
@@ -1047,8 +1062,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         Crossfade(stops, animationSpec = tween(160), label = "send") { if (it) Icon(Icons.Outlined.Stop, "Stop") else Icon(Icons.Outlined.ArrowUpward, "Send") }
                     }
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
-                Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 6.dp).fillMaxWidth().height(40.dp).clip(CircleShape).background(cs.surfaceContainerHighest.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
                     val model = state.models.firstOrNull { it.value == state.model }?.name ?: "Default"
                     Setting(Icons.Outlined.Shield, Words.mode(state.mode), onMode)
                     VerticalDivider(Modifier.height(18.dp), color = cs.outlineVariant)
@@ -1067,7 +1081,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
 @Composable
 private fun RowScope.Setting(icon: ImageVector, text: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp),
+    Row(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 4.dp),
         Arrangement.Center, Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
         Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,

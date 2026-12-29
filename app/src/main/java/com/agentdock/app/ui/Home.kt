@@ -2,11 +2,21 @@ package com.agentdock.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,7 +36,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -112,35 +121,47 @@ fun HomeMenu(
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            ModalDrawerSheet {
-                Text("AgentDock", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp))
-                MenuRow(Icons.Outlined.AddComment, "New chat") { close(); onSwitch(app.chats.quick()) }
-                MenuRow(Icons.Outlined.Folder, "Projects", onClick = onProjects)
-                MenuRow(Icons.Outlined.Schedule, "Scheduled tasks") { app.page = AgentApp.Page.Tasks }
-                HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            val cs = MaterialTheme.colorScheme
+            // A shade off the page, so the cards on it stand out, on pitch black too.
+            ModalDrawerSheet(drawerContainerColor = lerp(cs.surface, cs.surfaceContainerLow, 0.4f)) {
+                Text("AgentDock", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 12.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp)) {
+                    MenuTile(Icons.Outlined.AddComment, "New chat", cs.primary) { close(); onSwitch(app.chats.quick()) }
+                    MenuTile(Icons.Outlined.Folder, "Projects", onClick = onProjects)
+                    MenuTile(Icons.Outlined.Schedule, "Tasks") { app.page = AgentApp.Page.Tasks }
+                }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (searching) SearchField(query, { query = it }, Modifier.weight(1f)) { query = ""; searching = false }
                     else {
-                        Text(if (saved?.isEmpty() == true) "Your chats show up here" else "Chats", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (chats.size > 1) IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search chats", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(if (saved?.isEmpty() == true) "Your chats show up here" else "Chats", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                        if (chats.size > 1) IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search chats", tint = cs.onSurfaceVariant) }
                     }
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow), contentPadding = PaddingValues(6.dp)) {
                     if (found?.isEmpty() == true) item {
-                        Text("No chat has that in it", Modifier.padding(8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No chat has that in it", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                     }
                     items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
-                        Box(Modifier.animateItem()) { ChatRow(p, current, acting, dots = true) { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) } }
+                        Box(Modifier.animateItem().clip(RoundedCornerShape(18.dp)).background(if (current) cs.primaryContainer.copy(alpha = 0.6f) else Color.Transparent).padding(start = 6.dp)) {
+                            ChatRow(p, current, acting, dots = true) { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }
+                        }
                     }
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 4.dp).clip(RoundedCornerShape(16.dp))
-                    .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 10.dp).clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow)
+                    .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
                     UsageList(limits, short = true)
                 }
-                MenuRow(Icons.Outlined.Settings, "Settings", if (releaseOf(update) != null) "Update ready" else null, onNote = { app.updates.show() }, onClick = onSettings)
-                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).clip(CircleShape).background(cs.surfaceContainerHigh).clickable(onClick = onSettings).height(52.dp).padding(start = 18.dp, end = 8.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Settings, null, tint = cs.onSurface)
+                    Text("Settings", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    if (releaseOf(update) != null) Row(Modifier.height(36.dp).clip(CircleShape).background(cs.primary).clickable(role = Role.Button) { app.updates.show() }.padding(start = 12.dp, end = 16.dp),
+                        Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Download, null, Modifier.size(18.dp), tint = cs.onPrimary)
+                        Text("Update", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary)
+                    }
+                }
             }
         },
     ) {
@@ -218,15 +239,15 @@ internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Un
     }
 }
 
-/** One line of the menu; lower than Material's own, so more chats fit. */
+/** One of the three buttons at the top of the menu. */
 @Composable
-private fun MenuRow(icon: ImageVector, text: String, note: String? = null, onNote: () -> Unit = {}, onClick: () -> Unit) {
+private fun RowScope.MenuTile(icon: ImageVector, text: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Icon(icon, null, tint = cs.onSurfaceVariant)
-        Text(text, Modifier.weight(1f), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-        if (note != null) Text(note, Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onNote).padding(horizontal = 10.dp, vertical = 8.dp), color = cs.primary, style = MaterialTheme.typography.labelLarge)
+    val source = remember { MutableInteractionSource() }
+    Column(Modifier.weight(1f).press(source).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick).padding(vertical = 12.dp),
+        Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = tint)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

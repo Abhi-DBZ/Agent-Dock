@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.17
+
+- New side menu: New chat, Projects and Tasks are three buttons in one row, so more chats fit. The open chat stands out, and an Update button next to Settings opens the pop-up
+- Pitch black is less flat: buttons, chats, file cards and the row under the message box are dark grey, on a page that stays black
+- Pictures no longer hide in a group of steps: what Claude makes and looks at is shown open right below, as soon as it is there. When the same picture comes with the answer, you still see it only once
+
 ## v0.16.1
 
 - Long chats open fast: the newest messages come first and older ones follow by themselves. After the first time, only what is new is read. Nothing in the chat itself changes

@@ -25,6 +25,28 @@ object Steps {
         return out
     }
 
+    private val PICTURE = Regex("(?m)^\\s*!\\[[^\\]]*]\\(<?([^)>]+)>?\\)")
+
+    /**
+     * The pictures Claude looked at that the person should see right away, by the key of their step. Not those that are in a text to
+     * the same message anyway, nor the person's own. Of one that was made anew several times, only the last. [folder] is where short names belong.
+     */
+    fun pictures(items: List<Item>, folder: String): Map<String, List<String>> {
+        fun full(p: String) = p.trim().removePrefix("file://").let { if (it.startsWith("/")) it else "$folder/${it.removePrefix("./")}" }
+        val out = HashMap<String, List<String>>()
+        val seen = HashSet<String>()
+        // From the end, so the newest one counts.
+        for (i in items.asReversed()) when {
+            i is UserItem && !i.queued -> seen.clear()
+            i is TextItem && "![" in i.text -> PICTURE.findAll(i.text).forEach { seen += full(it.groupValues[1]) }
+            i is ToolItem && i.pictures.isNotEmpty() && !i.failed -> {
+                val path = i.input.str("file_path")
+                if (path.isEmpty() || "/attachments/" !in full(path) && seen.add(full(path))) out[i.key] = i.pictures
+            }
+        }
+        return out
+    }
+
     /** Says what a group was about, such as "12 commands, 2 files changed". */
     fun summary(items: List<Item>): String {
         val tools = items.filterIsInstance<ToolItem>()

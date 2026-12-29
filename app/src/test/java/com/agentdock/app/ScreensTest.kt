@@ -228,12 +228,13 @@ class ScreensTest {
         rule.runOnUiThread { app.show(app.chats.past("my-website", "pics")) }
         fun count(about: String) = rule.onAllNodesWithContentDescription(about).fetchSemanticsNodes().size
         rule.waitUntil(10_000) { count("Drawing") == 1 }
-        assertEquals("not a second time", 0, count("Picture Claude looked at")); picture("50-once")
+        assertEquals("only the one that is not in the answer", 1, count("Picture Claude looked at")); picture("50-once")
         rule.onNodeWithText("2 files read").performClick()
-        shows("Read a.png"); assertEquals(0, count("Picture Claude looked at"))
+        shows("Read a.png"); assertEquals(1, count("Picture Claude looked at"))
         rule.onNodeWithText("Read a.png").performClick()
-        rule.waitUntil(10_000) { count("Picture Claude looked at") == 1 }
-        rule.waitForIdle(); picture("51-step")
+        rule.waitUntil(10_000) { count("Picture Claude looked at") == 2 }
+        rule.onNodeWithText("Read b.png").performClick(); rule.waitForIdle()
+        assertEquals("it is below the steps already", 2, count("Picture Claude looked at")); picture("51-step")
     }
 
     @Test fun menuListsDeletesAndKeepsTheDraft() {
@@ -711,7 +712,7 @@ class ScreensTest {
     }
 
     @Test fun keepsScheduledTasks() {
-        menu("Scheduled tasks")
+        menu("Tasks")
         rule.onNodeWithContentDescription("New task").performClick()
         shows("What should Claude do?")
         rule.onNode(hasSetTextAction() and hasText("What should Claude do?")).performTextInput("Read me the news")
@@ -807,13 +808,15 @@ class ScreensTest {
         rule.runOnUiThread { app.show(null) }
 
         shows("New project")
+        rule.runOnUiThread { app.settings.setSeedColor(com.agentdock.app.ui.APP_COLOURS.first { it.first == "Claude" }.second); app.settings.setThemeMode(2); app.settings.setPureBlack(true) }
+        rule.waitForIdle(); picture("56-home")
         app.updates.hide("9.9")
         @Suppress("UNCHECKED_CAST")
         rule.runOnUiThread { (app.updates.state as kotlinx.coroutines.flow.MutableStateFlow<com.agentdock.app.data.Update>).value =
             com.agentdock.app.data.Update.Available(com.agentdock.app.data.Release("9.9", "News", "https://example.invalid/a.apk", 1, null)) }
         rule.onNodeWithContentDescription("Menu").performClick()
-        shows("Update ready"); rule.onNodeWithText("AgentDock 9.9").assertDoesNotExist()
-        rule.onNodeWithText("Update ready").performClick(); shows("AgentDock 9.9"); picture("54-update")
+        shows("Update"); rule.onNodeWithText("AgentDock 9.9").assertDoesNotExist(); picture("55-panel")
+        rule.onNodeWithText("Update").performClick(); shows("AgentDock 9.9"); picture("54-update")
     }
 
     @Test fun waitsWithTheUpdateUntilClaudeIsDone() {
