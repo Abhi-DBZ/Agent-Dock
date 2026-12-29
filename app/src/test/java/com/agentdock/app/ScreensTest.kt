@@ -168,7 +168,7 @@ class ScreensTest {
     }
 
     private fun menu(item: String) {
-        shows("New project")
+        shows("What should we work on?")
         rule.onNodeWithContentDescription("Menu").performClick()
         shows(item)
         rule.onNodeWithText(item).performClick()
@@ -197,7 +197,7 @@ class ScreensTest {
     }
 
     @Test fun givesFilesInAnswersACard() {
-        shows("New project")
+        shows("What should we work on?")
         val dir = File(app.linux.projects, "my-website")
         File(dir, "Yearly Report - Some Long Name.pdf").writeBytes(ByteArray(114_000)); File(dir, "notes.txt").writeText("Buy milk"); File(dir, "main.kt").writeText("fun main() = Unit")
         fun line(type: String, t: String) = JSONObject().put("type", type).put("message", JSONObject().put("role", type).put("content", org.json.JSONArray().put(JSONObject().put("type", "text").put("text", t)))).toString()
@@ -213,9 +213,38 @@ class ScreensTest {
         shows("Buy milk"); picture("54-text"); rule.onNodeWithText("Close").performClick(); gone("Buy milk")
     }
 
+    @Test fun opensPdfsAndMovingPictures() {
+        shows("What should we work on?")
+        val dir = File(app.linux.projects, "my-website")
+        File(dir, "report.pdf").writeText("x"); File(dir, "clip.mp4").writeText("x")
+        // Two frames of one pixel.
+        File(dir, "wave.gif").writeBytes(java.util.Base64.getDecoder().decode("R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw=="))
+        fun line(type: String, t: String) = JSONObject().put("type", type).put("message", JSONObject().put("role", type).put("content", org.json.JSONArray().put(JSONObject().put("type", "text").put("text", t)))).toString()
+        File(app.linux.chatFolder("my-website"), "media.jsonl").writeText(line("user", "Show me") + "\n" + line("assistant", "Here:\n\n![Wave](wave.gif)\n\n![Clip](clip.mp4)\n\n`report.pdf`") + "\n")
+        val real = com.agentdock.app.ui.readPdf
+        var closed = false
+        com.agentdock.app.ui.readPdf = { object : com.agentdock.app.ui.Pages {
+            override val count = 3
+            override fun draw(n: Int, long: Int) = Bitmap.createBitmap(200, 280, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
+            override fun close() { closed = true }
+        } }
+        try {
+            rule.runOnUiThread { app.show(app.chats.past("my-website", "media")) }
+            shows("report.pdf")
+            rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Wave").fetchSemanticsNodes().size == 1 && rule.onAllNodesWithContentDescription("Full screen").fetchSemanticsNodes().size == 1 }
+            picture("60-media")
+            rule.onNodeWithText("report.pdf").performClick()
+            shows("1 of 3"); rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Page 1 of 3").fetchSemanticsNodes().isNotEmpty() }; picture("61-pdf")
+            rule.onNodeWithContentDescription("Page 1 of 3").performTouchInput { swipeLeft() }
+            shows("2 of 3")
+            rule.onNodeWithContentDescription("Close").performClick(); gone("2 of 3")
+            rule.waitUntil(5_000) { closed }
+        } finally { com.agentdock.app.ui.readPdf = real }
+    }
+
     @Test fun showsEachPictureOnce() {
         val png = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        shows("New project")
+        shows("What should we work on?")
         for (n in listOf("a.png", "b.png")) File(app.linux.projects, "my-website/$n").writeBytes(png)
         fun line(type: String, vararg blocks: JSONObject) = JSONObject().put("type", type).put("message", JSONObject().put("role", type).put("content", org.json.JSONArray(blocks.toList()))).toString()
         fun text(t: String) = JSONObject().put("type", "text").put("text", t)
@@ -244,7 +273,7 @@ class ScreensTest {
         File(app.linux.projects, "$name/page.html").writeText("x")
         val saved = File(app.linux.chatFolder(name).apply { mkdirs() }, "$id.jsonl")
         saved.writeText(javaClass.getResource("/saved.jsonl")!!.readText().replace("Portfolio page", "Birthday card"))
-        shows("New project")
+        shows("What should we work on?")
         rule.onNode(hasSetTextAction()).performTextInput("Half a thought")
         rule.onNodeWithContentDescription("Menu").performClick()
         shows("Birthday card"); shows("my-website, "); picture("4-menu")
@@ -257,8 +286,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Back").performClick()
         shows("Half a thought")
         val draft = app.chat
-        rule.onNodeWithContentDescription("New chat").performClick()
-        rule.waitForIdle()
+        menu("New chat")
         assertTrue("an unused chat is used again", app.chat === draft)
         rule.onNodeWithContentDescription("Menu").performClick()
         shows("Birthday card")
@@ -266,6 +294,7 @@ class ScreensTest {
         rule.onAllNodesWithContentDescription("Chat actions").onFirst().performClick()
         rule.onNodeWithText("Delete chat").performClick()
         shows("Files Claude made in it are deleted too.")
+        shows("Save 1 file to Downloads"); picture("59-delete"); rule.onNodeWithText("Save 1 file to Downloads").performClick(); shows("Saved in Downloads")
         rule.onNodeWithText("Delete").performClick()
         rule.waitUntil(5_000) { !saved.exists() && name !in quickFolders() }
         assertTrue("other chats stay", File(app.linux.chatFolder("my-website"), "old.jsonl").isFile)
@@ -283,12 +312,12 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Back").performClick()
         shows("budget-app")
         rule.onNodeWithContentDescription("Back").performClick()
-        shows("New project")
+        shows("What should we work on?")
     }
 
-    @Test fun startsAProjectFromTheFirstScreen() {
-        shows("New project")
-        rule.onNodeWithText("New project").performClick()
+    @Test fun namesANewProject() {
+        menu("Projects"); shows("budget-app")
+        rule.onNodeWithContentDescription("New project").performClick()
         shows("You can leave this empty")
         rule.onNode(hasSetTextAction() and hasText("Name")).performTextInput("budget-app")
         shows("You already have a project called budget-app")
@@ -301,11 +330,12 @@ class ScreensTest {
         shows("Claude can read, write and run files in ")
         assertEquals("Holiday-plans", app.chat!!.project)
         rule.onNodeWithContentDescription("Back").performClick()
-        shows("New project")
+        shows("budget-app"); rule.onNodeWithContentDescription("Back").performClick()
+        shows("What should we work on?")
     }
 
     @Test fun pastesAnImageAndPicksAMode() {
-        shows("New project")
+        shows("What should we work on?")
         rule.onNodeWithContentDescription("Add").performClick()
         shows("No copied image to paste")
         rule.onNodeWithText("Message Claude").performClick() // Closes the menu.
@@ -403,7 +433,7 @@ class ScreensTest {
         rule.onNodeWithText("Changed style.css", substring = true).performClick()
         rule.waitForIdle(); picture("8-details")
         rule.onNodeWithContentDescription("Back").performClick()
-        shows("New project")
+        shows("What should we work on?")
     }
 
     private fun openStorage() {
@@ -426,7 +456,7 @@ class ScreensTest {
         java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get("/root/.local/share/claude/versions/2.0.0"))
         val quick = File(app.linux.projects, "chat-00000002")
         val saved = File(app.linux.chatFolder("my-website"), "old.jsonl")
-        shows("New project")
+        shows("What should we work on?")
         openStorage(); picture("14-storage")
         rule.onNodeWithText("Temporary files").performScrollTo().performClick()
         rule.onNodeWithText("Old Claude Code versions").performScrollTo().performClick()
@@ -436,12 +466,12 @@ class ScreensTest {
         assertTrue("nothing goes before it is confirmed", junk.exists() && quick.exists())
         rule.onNodeWithText("Remove").performClick()
         rule.waitUntil(15_000) { !junk.exists() && !old.exists() && !quick.exists() }
-        shows("New project")
+        shows("What should we work on?")
         for (f in listOf(shared, used, signIn, saved, File(app.linux.projects, "budget-app"))) assertTrue("$f must stay", f.exists())
     }
 
     @Test fun removingLinuxTakesEverything() {
-        shows("New project")
+        shows("What should we work on?")
         openStorage()
         rule.onNodeWithText("Linux and Claude Code").performScrollTo().performClick()
         rule.onNodeWithText("Remove everything", substring = true).performClick()
@@ -488,7 +518,7 @@ class ScreensTest {
     }
 
     @Test fun picksHowHardClaudeThinks() {
-        shows("New project"); shows("Effort")
+        shows("What should we work on?"); shows("Effort")
         rule.onNodeWithText("Effort").performClick()
         shows("How hard should Claude think?"); shows("Thinks the most"); picture("19-effort")
         rule.onNodeWithText("Extra high").performClick()
@@ -505,7 +535,7 @@ class ScreensTest {
     }
 
     @Test fun hasTheMenuReadyBeforeItOpens() {
-        shows("New project")
+        shows("What should we work on?")
         rule.waitUntil(10_000) { app.chats.all.value?.map { it.title } == listOf("Portfolio page") && app.settings.limits.value.size == 3 }
         val later = System.currentTimeMillis() + 3_600_000
         app.settings.setLimits(listOf(com.agentdock.app.chat.Limit("5-hour limit", 9, later), com.agentdock.app.chat.Limit("Weekly limit", 5, later - 7_200_000), com.agentdock.app.chat.Limit("Other", 1, null)))
@@ -515,7 +545,7 @@ class ScreensTest {
     }
 
     @Test fun showsUsageInTheSideMenu() {
-        shows("New project")
+        shows("What should we work on?")
         rule.onNodeWithContentDescription("Menu").performClick()
         shows("5-hour limit"); shows("9% used"); shows("92% used"); shows("Resets "); picture("21-usage")
         assertTrue(rule.onAllNodesWithText("Weekly limit for Fable").fetchSemanticsNodes().isEmpty())
@@ -524,7 +554,7 @@ class ScreensTest {
     }
 
     @Test fun showsWhichChatsNeedALook() {
-        shows("New project")
+        shows("What should we work on?")
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
         shows("Save hello.txt?")
@@ -544,7 +574,7 @@ class ScreensTest {
     }
 
     @Test fun staysInPortraitUnlessChanged() {
-        shows("New project")
+        shows("What should we work on?")
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, rule.activity.requestedOrientation)
         rule.runOnUiThread { app.inSettings = true }
         shows("Battery and screen"); rule.onNodeWithText("Battery and screen").performClick(); shows("Screen direction")
@@ -568,7 +598,13 @@ class ScreensTest {
                 "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"About the ${if (id[0] == '1') "balloons" else "invoice"}\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"$title\"}")
             File(app.linux.chatFolder("chat-$id"), "$id-0000-4000-8000-000000000000.jsonl").setLastModified(1_700_000_000_000 + id[0].digitToInt() * 60_000)
         }
-        shows("New project")
+        shows("What should we work on?")
+        // On the start page itself.
+        rule.onNodeWithText("Search chats").performClick()
+        rule.onNode(hasSetTextAction() and hasContentDescription("Search chats")).performTextInput("invoice")
+        shows("Found chats"); seen("Tax letter"); rule.onNodeWithText("What should we work on?").assertDoesNotExist(); picture("57-found")
+        rule.onNode(hasSetTextAction() and hasContentDescription("Search chats")).performTextReplacement("nowhere"); shows("No chat has that in it")
+        rule.onNodeWithContentDescription("Clear search").performClick(); shows("What should we work on?"); shows("Recent chats"); picture("58-start")
         rule.onNodeWithContentDescription("Menu").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Search chats").fetchSemanticsNodes().size == 1 }
         shows("Tax letter"); picture("30-menu")
@@ -612,7 +648,7 @@ class ScreensTest {
     }
 
     @Test fun choosesWhenClaudeReadsAMessage() {
-        shows("New project")
+        shows("What should we work on?")
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
         shows("Save hello.txt?")
@@ -665,7 +701,7 @@ class ScreensTest {
     }
 
     @Test fun listsFilesAndTakesWhatIsShared() {
-        shows("New project")
+        shows("What should we work on?")
         val old = app.chat!!
         File(app.linux.projects, "${old.project}/site/page.html").apply { parentFile!!.mkdirs(); writeText("<p>hi") }
         File(app.linux.projects, "${old.project}/node_modules/x.js").apply { parentFile!!.mkdirs(); writeText("x") }
@@ -679,7 +715,7 @@ class ScreensTest {
     }
 
     @Test fun cleansUpOldFilesOnly() {
-        shows("New project")
+        shows("What should we work on?")
         val chat = app.chat!!
         val dir = File(app.linux.projects, chat.project)
         val day = 86_400_000L
@@ -733,7 +769,7 @@ class ScreensTest {
     }
 
     @Test fun answersFromTheNotice() {
-        shows("New project")
+        shows("What should we work on?")
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
         shows("Save hello.txt?")
@@ -798,7 +834,7 @@ class ScreensTest {
         val first = """{"type":"user","uuid":"f1","message":{"role":"user","content":"The very first one"}}""" + "\n"
         f.writeText(first + """{"type":"user","message":{"content":[]},"toolUseResult":"${"x".repeat(3_000_000)}"}""" + "\n" +
             (1..10).joinToString("") { """{"type":"assistant","message":{"content":[{"type":"text","text":"Note $it"}]}}""" + "\n" } + was)
-        shows("New project"); rule.waitUntil(10_000) { !app.chats.all.value.isNullOrEmpty() }
+        shows("What should we work on?"); rule.waitUntil(10_000) { !app.chats.all.value.isNullOrEmpty() }
         rule.runOnUiThread { app.chat = app.chats.past("my-website", "old") }
         shows("Your page is ready")
         rule.waitUntil(10_000) { app.chat!!.state.value.let { s -> !s.older && s.items.any { it is com.agentdock.app.chat.UserItem && it.text == "The very first one" } } }
@@ -807,7 +843,7 @@ class ScreensTest {
         assertTrue(File(f.parentFile, "old.short").length() in 1..50_000)
         rule.runOnUiThread { app.show(null) }
 
-        shows("New project")
+        shows("What should we work on?")
         rule.runOnUiThread { app.settings.setSeedColor(com.agentdock.app.ui.APP_COLOURS.first { it.first == "Claude" }.second); app.settings.setThemeMode(2); app.settings.setPureBlack(true) }
         rule.waitForIdle(); picture("56-home")
         app.updates.hide("9.9")
@@ -820,7 +856,7 @@ class ScreensTest {
     }
 
     @Test fun waitsWithTheUpdateUntilClaudeIsDone() {
-        shows("New project")
+        shows("What should we work on?")
         val r = com.agentdock.app.data.Release("9.9", "News", "https://example.invalid/a.apk", 1, null)
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
@@ -880,7 +916,7 @@ class ScreensTest {
             File(app.linux.chatFolder(old), "memory").mkdirs(); File(app.linux.chatFolder(old), "memory/MEMORY.md").writeText("- likes roses")
         }
         make()
-        shows("New project")
+        shows("What should we work on?")
         rule.onNodeWithContentDescription("Menu").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Chat actions").fetchSemanticsNodes().size == 2 }
         rule.onAllNodesWithContentDescription("Chat actions").onFirst().performClick()
@@ -908,7 +944,7 @@ class ScreensTest {
     }
 
     @Test fun showsWhatChangedAndSavesTheChat() {
-        shows("New project")
+        shows("What should we work on?")
         rule.onNodeWithContentDescription("Speak").assertExists()
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
@@ -930,7 +966,7 @@ class ScreensTest {
     }
 
     @Test fun offersShortcutsAndTellsAboutBuilds() {
-        shows("New project")
+        shows("What should we work on?")
         assertEquals(listOf("New chat", "Portfolio page"), Shortcuts.list(app).map { it.shortLabel.toString() })
         app.settings.setLock(true)
         assertEquals(listOf("New chat"), Shortcuts.list(app).map { it.shortLabel.toString() })

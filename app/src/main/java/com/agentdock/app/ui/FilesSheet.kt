@@ -57,14 +57,17 @@ import java.io.File
 private const val MOST = 300
 private val SKIPPED = setOf("node_modules", "attachments", "__pycache__", "build", "dist", "venv")
 
+/** The files in a chat's own folder, without what the user sent, hidden ones and those that tools put there. Reads the disk. */
+internal fun madeIn(dir: File): Sequence<File> =
+    dir.walkTopDown().onEnter { it == dir || !it.name.startsWith(".") && it.name !in SKIPPED && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+        .filter { it.isFile && !it.name.startsWith(".") && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+
 /** What Claude wrote in this chat, newest first. A chat with a folder of its own shows everything in it. Reads the disk. */
 internal fun filesOf(chat: Chat, linux: Linux): List<File> {
     val written = chat.state.value.items.filterIsInstance<ToolItem>().filter { it.name in setOf("Write", "Edit", "MultiEdit", "NotebookEdit") && !it.failed }
         .mapNotNull { t -> linux.file(chat.where(t.input.optString("file_path").ifEmpty { t.input.optString("notebook_path") }), chat.project) }
     val own = if (!Chats.isQuick(chat.project)) emptyList() else {
-        val dir = File(linux.projects, chat.project)
-        dir.walkTopDown().onEnter { it == dir || !it.name.startsWith(".") && it.name !in SKIPPED && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
-            .filter { it.isFile && !it.name.startsWith(".") }.take(MOST * 4).toList()
+        madeIn(File(linux.projects, chat.project)).take(MOST * 4).toList()
     }
     return (written + own).distinctBy { it.path }.sortedByDescending { it.lastModified() }.take(MOST)
 }

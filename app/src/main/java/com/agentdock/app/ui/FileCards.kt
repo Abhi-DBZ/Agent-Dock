@@ -1,5 +1,6 @@
 package com.agentdock.app.ui
 
+import android.os.Environment
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -72,12 +73,13 @@ val LocalOpen = staticCompositionLocalOf<((File) -> Unit)?> { null }
 private val saved = mutableStateMapOf<String, Long>()
 private fun stamp(f: File) = f.lastModified() * 31 + f.length()
 
-/** Puts a copy in the phone's Downloads folder, for which Android asks no permission. A name that is taken gets a number. */
-private fun toDownloads(ctx: Context, file: File, name: String): Boolean = runCatching {
+/** Puts a copy in the phone's Downloads folder, for which Android asks no permission. A name that is taken gets a number. [folder] is one inside Downloads. */
+internal fun toDownloads(ctx: Context, file: File, name: String = file.name, folder: String? = null): Boolean = runCatching {
     val all = ctx.contentResolver
     val uri = all.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         put(MediaStore.MediaColumns.MIME_TYPE, mime(name))
+        if (folder != null) put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$folder")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     })!!
     try {
@@ -117,9 +119,15 @@ internal fun SaveButton(file: File, tint: Color = LocalContentColor.current) {
     }
 }
 
-/** A file from an answer: tap to open, or save and share it. */
+/** A file from an answer: tap to open, or save and share it. A video plays right above. */
 @Composable
-internal fun FileCard(file: File, modifier: Modifier = Modifier) = DisableSelection {
+internal fun FileCard(file: File, modifier: Modifier = Modifier) {
+    if (!isVideo(file)) Card(file, modifier)
+    else Column(modifier, Arrangement.spacedBy(8.dp)) { Video(file); Card(file, Modifier) }
+}
+
+@Composable
+private fun Card(file: File, modifier: Modifier) = DisableSelection {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -158,6 +166,8 @@ internal fun OpenFile(file: File, dir: File, among: List<File> = emptyList(), on
     val ctx = LocalContext.current
     val app = ctx.app
     if (isPicture(file)) { PictureView(file, among, onClose); return }
+    if (isVideo(file)) { VideoView(file, onClose = onClose); return }
+    if (file.extension.lowercase() == "pdf") { PdfView(file, onClose); return }
     var text by remember(file) { mutableStateOf<String?>(null) }
     LaunchedEffect(file) {
         if (file.extension.lowercase() in setOf("html", "htm")) {
@@ -190,4 +200,4 @@ internal fun OpenFile(file: File, dir: File, among: List<File> = emptyList(), on
 }
 
 /** Look like text inside, but are for other apps to open. */
-private val OTHERS = setOf("pdf", "svg", "rtf", "ics", "vcf", "eps", "ps")
+private val OTHERS = setOf("svg", "rtf", "ics", "vcf", "eps", "ps")

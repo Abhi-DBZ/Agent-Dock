@@ -1,5 +1,20 @@
 package com.agentdock.app.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.BoxScope
+import android.os.Looper
+import android.os.Handler
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.AnimatedImageDrawable
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -85,25 +100,59 @@ internal fun isPicture(f: File) = f.extension.lowercase() in PICTURES
 /** One picture is read at a time, so a chat full of them never needs the memory for all at once. */
 private val reading = Mutex()
 
-private suspend fun decode(f: File, max: Int): Bitmap? = withContext(Dispatchers.IO) {
+/** A picture that is ready to be drawn. [moving] is there for one that plays, such as a GIF. */
+internal class Look(private val still: Bitmap?, private val moving: AnimatedImageDrawable? = null) {
+    val width get() = still?.width ?: moving!!.intrinsicWidth
+    val height get() = still?.height ?: moving!!.intrinsicHeight
+
+    /** Something that plays does so for as long as it is shown. */
+    @Composable
+    fun painter(): Painter {
+        val p = remember(this) { moving?.let(::MovingPainter) ?: BitmapPainter(still!!.asImageBitmap()) }
+        DisposableEffect(p) { (p as? MovingPainter)?.start(); onDispose { (p as? MovingPainter)?.stop() } }
+        return p
+    }
+}
+
+private class MovingPainter(private val d: AnimatedImageDrawable) : Painter() {
+    private var frame by mutableIntStateOf(0)
+    private val main = Handler(Looper.getMainLooper())
+    private val redraw = object : Drawable.Callback {
+        override fun invalidateDrawable(who: Drawable) { frame++ }
+        override fun scheduleDrawable(who: Drawable, what: Runnable, at: Long) { main.postAtTime(what, at) }
+        override fun unscheduleDrawable(who: Drawable, what: Runnable) { main.removeCallbacks(what) }
+    }
+    fun start() { d.callback = redraw; d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE; d.start() }
+    fun stop() { d.stop(); d.callback = null }
+    override val intrinsicSize get() = Size(d.intrinsicWidth.toFloat(), d.intrinsicHeight.toFloat())
+    override fun DrawScope.onDraw() {
+        frame.let { } // Read here, so a new one is drawn.
+        d.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+        drawIntoCanvas { d.draw(it.nativeCanvas) }
+    }
+}
+
+private suspend fun decode(f: File, max: Int): Look? = withContext(Dispatchers.IO) {
     reading.withLock { runCatching {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, info, _ ->
+        val d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(f)) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val long = maxOf(info.size.width, info.size.height)
             if (long > max) d.setTargetSize((info.size.width.toLong() * max / long).toInt().coerceAtLeast(1), (info.size.height.toLong() * max / long).toInt().coerceAtLeast(1))
         }
+        if (d is AnimatedImageDrawable) Look(null, d) else Look((d as BitmapDrawable).bitmap)
     }.getOrNull() }
 }
 
-private sealed interface Shown { data object Loading : Shown; data object Broken : Shown; class Ready(val bitmap: Bitmap) : Shown }
+private sealed interface Shown { data object Loading : Shown; data object Broken : Shown; class Ready(val look: Look) : Shown }
 
-/** A picture in a chat; tap to see it large. */
+/** A picture in a chat; tap to see it large. A video plays where it is. */
 @Composable
 internal fun Picture(file: File, about: String, modifier: Modifier = Modifier, height: Dp = 320.dp, sharp: Int = 1400) {
+    if (isVideo(file)) { Video(file, about, modifier, height); return }
     val shown by produceState<Shown>(Shown.Loading, file.path, file.lastModified()) { value = decode(file, sharp)?.let { Shown.Ready(it) } ?: Shown.Broken }
     var large by remember { mutableStateOf(false) }
     when (val s = shown) {
-        is Shown.Ready -> Image(s.bitmap.asImageBitmap(), about.ifEmpty { "Picture" }, modifier.heightIn(max = height).clip(RoundedCornerShape(14.dp)).clickable { large = true }, contentScale = ContentScale.Fit)
+        is Shown.Ready -> Image(s.look.painter(), about.ifEmpty { "Picture" }, modifier.heightIn(max = height).clip(RoundedCornerShape(14.dp)).clickable { large = true }, contentScale = ContentScale.Fit)
         Shown.Loading -> Box(modifier.heightIn(min = 48.dp))
         Shown.Broken -> Text("This picture can't be shown: ${file.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
     }
@@ -115,29 +164,35 @@ private const val CLOSE = 2.5f
 /** The whole screen for one picture: swipe for the ones [among] which it is, double tap or pinch to zoom, drag to move. */
 @Composable
 internal fun PictureView(file: File, among: List<File> = emptyList(), onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     // As it was when opened, so nothing moves while someone looks.
     val files = remember { among.takeIf { l -> l.any { it.path == file.path } } ?: listOf(file) }
     val pager = rememberPagerState(files.indexOfFirst { it.path == file.path }.coerceAtLeast(0)) { files.size }
     var zoomed by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, userScrollEnabled = !zoomed) { n ->
-            Zoomable(files[n], "Picture ${n + 1} of ${files.size}", shown = pager.settledPage == n) { if (pager.currentPage == n) zoomed = it }
+            Zoomable(files[n].path, { decode(files[n], 3000) }, "Picture ${n + 1} of ${files.size}", shown = pager.settledPage == n) { if (pager.currentPage == n) zoomed = it }
         }
-        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (files.size > 1) "${pager.currentPage + 1} of ${files.size}" else "", Modifier.weight(1f).padding(start = 12.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
-            SaveButton(files[pager.currentPage], Color.White)
-            IconButton(onClick = { scope.launch { ctx.share(files[pager.currentPage]) } }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
-        }
+        ViewerTop(if (files.size > 1) "${pager.currentPage + 1} of ${files.size}" else "", files[pager.currentPage], onClose)
+    }
+}
+
+/** The line above something that fills the screen. */
+@Composable
+internal fun BoxScope.ViewerTop(label: String, file: File, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(start = 12.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
+        SaveButton(file, Color.White)
+        IconButton(onClick = { scope.launch { ctx.share(file) } }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
+        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
     }
 }
 
 @Composable
-private fun Zoomable(file: File, about: String, shown: Boolean, onZoomed: (Boolean) -> Unit) {
+internal fun Zoomable(key: Any, load: suspend () -> Look?, about: String, shown: Boolean, onZoomed: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
-    val bmp by produceState<Bitmap?>(null, file.path) { value = decode(file, 3000) }
+    val bmp by produceState<Look?>(null, key) { value = load() }
     var zoom by remember { mutableFloatStateOf(1f) }
     var move by remember { mutableStateOf(Offset.Zero) }
     var box by remember { mutableStateOf(IntSize.Zero) }
@@ -192,7 +247,7 @@ private fun Zoomable(file: File, about: String, shown: Boolean, onZoomed: (Boole
                 } while (e.changes.any { it.pressed })
             }
         }, contentAlignment = Alignment.Center) {
-        bmp?.let { Image(it.asImageBitmap(), about, Modifier.fillMaxSize().graphicsLayer(zoom, zoom, translationX = move.x, translationY = move.y), contentScale = ContentScale.Fit) }
+        bmp?.let { Image(it.painter(), about, Modifier.fillMaxSize().graphicsLayer(zoom, zoom, translationX = move.x, translationY = move.y), contentScale = ContentScale.Fit) }
     }
 }
 

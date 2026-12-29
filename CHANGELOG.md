@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.18
+
+- Search all chats from the bar at the top of the start page. The two buttons there are gone, so more chats fit: just type to start a new one, and make projects under Projects in the side menu
+- PDFs open in the app: swipe through the pages, pinch or double tap to zoom
+- GIFs move, and videos play right in the chat or on the whole screen
+- Before a chat is deleted, its files can be saved to a folder in Downloads with one button
+
 ## v0.17
 
 - New side menu: New chat, Projects and Tasks are three buttons in one row, so more chats fit. The open chat stands out, and an Update button next to Settings opens the pop-up

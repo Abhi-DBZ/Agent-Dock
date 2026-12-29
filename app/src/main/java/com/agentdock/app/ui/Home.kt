@@ -1,5 +1,8 @@
 package com.agentdock.app.ui
 
+import java.io.File
+import androidx.compose.runtime.produceState
+import androidx.compose.material3.FilledTonalButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -74,7 +77,6 @@ import com.agentdock.app.chat.Chat
 import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.Limit
 import com.agentdock.app.chat.PastChat
-import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -83,8 +85,8 @@ import kotlinx.coroutines.withContext
 /** Where the app opens: a new chat, with all chats, the projects and the settings in a menu at the side. */
 @Composable
 fun HomeMenu(
-    chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Unit, onProjects: () -> Unit, onSettings: () -> Unit,
-    content: @Composable (openMenu: () -> Unit, newProject: () -> Unit) -> Unit,
+    chat: Chat, onSwitch: (Chat) -> Unit, onProjects: () -> Unit, onSettings: () -> Unit,
+    content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
     val app = LocalContext.current.app
     val scope = rememberCoroutineScope()
@@ -93,7 +95,6 @@ fun HomeMenu(
     val saved by app.chats.all.collectAsState()
     val chats = saved.orEmpty()
     var reload by remember { mutableIntStateOf(0) }
-    var adding by remember { mutableStateOf(false) }
     val acting = remember { ChatActions() }
     val showing = drawer.targetValue == DrawerValue.Open
     val state by chat.state.collectAsState()
@@ -165,7 +166,7 @@ fun HomeMenu(
             }
         },
     ) {
-        content({ scope.launch { drawer.open() } }, { adding = true })
+        content({ scope.launch { drawer.open() } })
         BackHandler(enabled = showing) { close() }
     }
 
@@ -181,7 +182,6 @@ fun HomeMenu(
         confirmButton = { TextButton(onClick = { usage = false }) { Text("Close") } },
         dismissButton = { TextButton(onClick = { chat.askUsage() }) { Text("Refresh") } },
     )
-    if (adding) NewProject(onDismiss = { adding = false }, onSwitch, onTerminal)
     ChatDialogs(acting, chat, onSwitch) { reload++ }
 }
 
@@ -202,6 +202,9 @@ internal fun ChatRow(p: PastChat, current: Boolean, acting: ChatActions, dots: B
         onMove = if (Chats.isQuick(p.project)) ({ acting.moving = p }) else null, onClick = onClick, onDelete = { acting.deleting = p })
 }
 
+/** A name for a folder in Downloads that every phone accepts. */
+internal fun folderFor(title: String) = title.map { if (it.isISOControl() || it in "/\\:*?\"<>|") ' ' else it }.joinToString("").replace(Regex("\\s+"), " ").take(60).trim(' ', '.').ifEmpty { "Chat" }
+
 /** The questions that go with [ChatActions]. [chat] is the one on screen, [onChanged] reads the list again. */
 @Composable
 internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Unit, onChanged: () -> Unit) {
@@ -217,13 +220,37 @@ internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Un
         MoveDialog(p.project, p.title, onDismiss = { acting.moving = null }) { to -> acting.moving = null; if (p.id == chat.id) onSwitch(app.chats.past(to, p.id)) else onChanged() }
     }
     acting.deleting?.let { p ->
+        val ctx = LocalContext.current
+        val own = Chats.isQuick(p.project)
+        val dir = File(app.linux.projects, p.project)
+        val files by produceState(emptyList<File>(), p.id) { if (own) value = withContext(Dispatchers.IO) { runCatching { madeIn(dir).toList() }.getOrDefault(emptyList()) } }
+        /** Those that are in Downloads. */
+        var kept by remember(p.id) { mutableStateOf(emptySet<File>()) }
+        var asked by remember(p.id) { mutableStateOf(false) }
+        var saving by remember(p.id) { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { acting.deleting = null }, title = { Text("Delete this chat?") },
+            onDismissRequest = { if (!saving) acting.deleting = null }, title = { Text("Delete this chat?") },
             text = {
-                Text("\"${p.title}\" is removed from this phone. " + if (Chats.isQuick(p.project)) "Files Claude made in it are deleted too." else "Files in ${p.project} stay.")
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("\"${p.title}\" is removed from this phone. " + if (own) "Files Claude made in it are deleted too." else "Files in ${p.project} stay.")
+                    if (files.isNotEmpty()) FilledTonalButton(enabled = !saving && kept.size < files.size, modifier = Modifier.fillMaxWidth(), onClick = {
+                        asked = true; saving = true
+                        val into = folderFor(p.title)
+                        scope.launch {
+                            for (f in files - kept) {
+                                val under = f.parentFile!!.relativeTo(dir).path
+                                if (withContext(Dispatchers.IO) { toDownloads(ctx, f, folder = if (under.isEmpty()) into else "$into/$under") }) kept = kept + f
+                            }
+                            saving = false
+                        }
+                    }) {
+                        val n = files.size
+                        Text(if (!asked) "Save ${if (n == 1) "1 file" else "$n files"} to Downloads" else if (saving) "Saved ${kept.size} of $n" else if (kept.size < n) "${n - kept.size} not saved. Try again" else "Saved in Downloads")
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !saving, onClick = {
                     acting.deleting = null
                     if (Chats.isQuick(p.project)) app.sessions.open.value.filter { it.project == p.project }.forEach(app.sessions::close)
                     scope.launch {
@@ -234,7 +261,7 @@ internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Un
                     }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { acting.deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !saving, onClick = { acting.deleting = null }) { Text("Cancel") } },
         )
     }
 }
@@ -253,7 +280,7 @@ private fun RowScope.MenuTile(icon: ImageVector, text: String, tint: Color = Mat
 
 /** Takes the place of the "Chats" line, so searching needs no room of its own. */
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier, onClose: () -> Unit) {
+internal fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier, onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
     val focus = remember { FocusRequester() }

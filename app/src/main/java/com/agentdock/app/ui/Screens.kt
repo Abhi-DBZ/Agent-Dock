@@ -145,9 +145,9 @@ private fun Show(screen: Showing) {
             val switch = { next: Chat -> if (next !== chat) { app.chats.leave(chat); app.chat = next } }
             val back = { app.chats.leave(chat); app.chat = null }
             if (!Chats.isQuick(chat.project)) ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back)
-            else HomeMenu(chat, switch, onTerminal = { app.terminal = it }, onProjects = { back(); app.inProjects = true },
-                onSettings = { app.inSettings = true }) { menu, newProject ->
-                ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back, onMenu = menu, onNewProject = newProject)
+            else HomeMenu(chat, switch, onProjects = { back(); app.inProjects = true },
+                onSettings = { app.inSettings = true }) { menu ->
+                ChatScreen(chat, switch, onTerminal = { app.terminal = it }, onBack = back, onMenu = menu)
             }
         }
         Showing.Projects -> ProjectsScreen(onChat = { app.chat = it }, onOpen = { app.terminal = it }, onBack = { app.inProjects = false })

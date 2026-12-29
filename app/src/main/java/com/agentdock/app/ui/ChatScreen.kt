@@ -22,8 +22,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,7 +91,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
@@ -219,13 +216,17 @@ internal fun ChatText(content: @Composable () -> Unit) {
 
 /** [onMenu] is set for a chat without a project, which has the app's menu where others have the back arrow. */
 @Composable
-fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Unit, onBack: () -> Unit, onMenu: (() -> Unit)? = null, onNewProject: () -> Unit = {}) {
+fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Unit, onBack: () -> Unit, onMenu: (() -> Unit)? = null) {
     val app = LocalContext.current.app
     val scope = rememberCoroutineScope()
     val state by chat.state.collectAsState()
     val quick = onMenu != null
     // On an empty new chat, Back leaves the app.
     BackHandler(enabled = !quick || state.items.isNotEmpty(), onBack = onBack)
+    /** What is looked for in all chats, from the top bar of an empty new chat; null when the search is closed. */
+    var search by remember(chat) { mutableStateOf<String?>(null) }
+    val start = quick && !state.loading && state.items.isEmpty()
+    BackHandler(enabled = start && search != null) { search = null }
     val typing = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var title by remember { mutableStateOf<String?>(null) }
@@ -278,12 +279,12 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
         find?.let { q ->
             BackHandler { find = null }
             FindBar(q, at, hits.size, onChange = { find = it; at = 0 }, onMove = { at = (at + it).mod(maxOf(1, hits.size)) }, onClose = { find = null })
-        } ?: ChatTop(name, if (quick || !named) null else chat.project, state, onRename = if (named) ({ sheet = "rename" }) else null, onBack, onMenu, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
+        } ?: ChatTop(name, if (quick || !named) null else chat.project, state, onRename = if (named) ({ sheet = "rename" }) else null, onBack, onMenu = onMenu?.let { { search = null; it() } }, search = search.takeIf { start }, onSearch = if (start) ({ search = it }) else null, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
             onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
             onChanges = { sheet = "changes" }, onSave = if (named && !state.older) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null, onClean = { sheet = "clean" })
         CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, looked, files) }, LocalOpen provides openIt, LocalLooked provides looked) { Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (state.loading) Waiting() else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
+            if (state.loading) Waiting() else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), search, onSwitch, onChanged = { reload++ })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state, current != null) }
                 if (turn.isNotEmpty()) item("changed") { Changed(turn) { sheet = "changes" } }
@@ -386,7 +387,7 @@ internal fun RenameDialog(name: String, onDismiss: () -> Unit, onSave: (String) 
 
 /** [project] is shown under the chat's name when it belongs to one. Tapping the name renames the chat. */
 @Composable
-private fun ChatTop(name: String, project: String?, state: ChatState, onRename: (() -> Unit)?, onBack: () -> Unit, onMenu: (() -> Unit)?, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit,
+private fun ChatTop(name: String, project: String?, state: ChatState, onRename: (() -> Unit)?, onBack: () -> Unit, onMenu: (() -> Unit)?, search: String?, onSearch: ((String?) -> Unit)?, onNew: () -> Unit, onPast: () -> Unit, onTerminal: () -> Unit,
                     onFind: (() -> Unit)?, onFiles: () -> Unit, onGitHub: () -> Unit, onChanges: () -> Unit, onSave: (() -> Unit)?, onMove: (() -> Unit)?, onClean: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -396,7 +397,14 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
         FilledTonalIconButton(onClick = onMenu ?: onBack, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
             if (onMenu != null) Icon(Icons.Outlined.Menu, "Menu") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
         }
-        Column(Modifier.weight(1f).padding(start = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = onRename != null, onClickLabel = "Rename chat") { onRename?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp)) {
+        // An empty new chat has no name and nothing to say, so there is room to look for another one.
+        if (onSearch != null) Row(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp).height(44.dp).clip(CircleShape).background(cs.surfaceContainerHighest)
+            .clickable(enabled = search == null, role = Role.Button) { onSearch("") }.padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+            if (search == null) Text("Search chats", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            else SearchField(search, onSearch, Modifier.weight(1f)) { onSearch(null) }
+        }
+        else Column(Modifier.weight(1f).padding(start = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = onRename != null, onClickLabel = "Rename chat") { onRename?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val status = if (state.asks.isNotEmpty()) "Waiting for you" else if (state.busy) "Working" else "Ready"
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -405,9 +413,9 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
                     style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             }
         }
-        IconButton(onClick = onNew) { Icon(Icons.Outlined.AddComment, "New chat") }
+        if (onSearch == null) IconButton(onClick = onNew) { Icon(Icons.Outlined.AddComment, "New chat") }
         if (onMenu == null) IconButton(onClick = onPast) { Icon(Icons.Outlined.History, "Past chats") }
-        Box {
+        if (search == null) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }, Modifier.width(216.dp), shape = RoundedCornerShape(24.dp), containerColor = cs.surfaceContainerHigh) {
                 @Composable
@@ -449,23 +457,28 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
 }
 
 @Composable
-private fun Welcome(chat: Chat, saved: List<PastChat>, onType: () -> Unit, onNewProject: () -> Unit, onSwitch: (Chat) -> Unit, onChanged: () -> Unit) {
+private fun Welcome(chat: Chat, saved: List<PastChat>, query: String?, onSwitch: (Chat) -> Unit, onChanged: () -> Unit) {
     val app = LocalContext.current.app
     val acting = remember { ChatActions() }
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp)) {
-        Text("What should we work on?", style = MaterialTheme.typography.headlineSmall)
         val quick = Chats.isQuick(chat.project)
-        if (quick) Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(10.dp)) {
-            Start(Icons.Outlined.AddComment, "New chat", Modifier.weight(1f), onType)
-            Start(Icons.Outlined.CreateNewFolder, "New project", Modifier.weight(1f), onNewProject)
+        val all by app.chats.all.collectAsState()
+        var found by remember { mutableStateOf<List<PastChat>?>(null) }
+        LaunchedEffect(query, all) {
+            if (query.isNullOrBlank()) { found = null; return@LaunchedEffect }
+            delay(250) // Until the typing pauses.
+            found = withContext(Dispatchers.IO) { app.chats.search(all ?: app.chats.recent(), query.trim()) }
         }
-        else Text("Claude can read, write and run files in ${chat.project}.", style = MaterialTheme.typography.bodyMedium,
+        if (found == null) Text("What should we work on?", style = MaterialTheme.typography.headlineSmall)
+        if (!quick) Text("Claude can read, write and run files in ${chat.project}.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-        if (saved.isNotEmpty()) Appear { Column {
-            Text("Recent chats", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+        val listed = found ?: saved
+        if (found?.isEmpty() == true) Text("No chat has that in it", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        else if (listed.isNotEmpty()) Appear { Column {
+            Text(if (found == null) "Recent chats" else "Found chats", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = if (found == null) 24.dp else 0.dp, bottom = 10.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                saved.forEachIndexed { n, p ->
+                listed.forEachIndexed { n, p ->
                     if (n > 0) HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                     ChatRow(p, current = false, acting, dots = false, showProject = quick) { onSwitch(app.chats.past(p.project, p.id)) }
                 }
@@ -473,18 +486,6 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, onType: () -> Unit, onNew
         } }
     }
     ChatDialogs(acting, chat, onSwitch, onChanged)
-}
-
-/** One of the two ways to begin. */
-@Composable
-private fun Start(icon: ImageVector, title: String, modifier: Modifier, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val source = remember { MutableInteractionSource() }
-    Row(modifier.press(source).clip(CircleShape).background(cs.surfaceContainerHigh).clickable(source, LocalIndication.current, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
-        Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(20.dp), tint = cs.primary)
-        Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 @Composable
@@ -594,7 +595,7 @@ private fun picturesOf(items: List<Item>, looked: Map<String, List<String>>, fil
         is TextItem -> if ("![" !in i.text) emptyList() else Markdown.parse(i.text).filterIsInstance<Block.Image>().filter { !it.src.startsWith("http") }.mapNotNull { file(it.src) }
         else -> emptyList()
     }
-}.distinctBy { it.path }
+}.filterNot(::isVideo).distinctBy { it.path }
 
 /** Pictures of steps that are shown under them, open for all to see: [Steps.pictures]. */
 private val LocalLooked = compositionLocalOf { emptyMap<String, List<String>>() }
