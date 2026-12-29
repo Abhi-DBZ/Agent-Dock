@@ -791,6 +791,31 @@ class ScreensTest {
         assertTrue(runCatching { app.backup.read("not a backup".byteInputStream()) }.isFailure)
     }
 
+    @Test fun opensALongChatAndTheUpdate() {
+        val f = File(app.linux.chatFolder("my-website"), "old.jsonl")
+        val was = f.readText().trimEnd() + "\n"
+        val first = """{"type":"user","uuid":"f1","message":{"role":"user","content":"The very first one"}}""" + "\n"
+        f.writeText(first + """{"type":"user","message":{"content":[]},"toolUseResult":"${"x".repeat(3_000_000)}"}""" + "\n" +
+            (1..10).joinToString("") { """{"type":"assistant","message":{"content":[{"type":"text","text":"Note $it"}]}}""" + "\n" } + was)
+        shows("New project"); rule.waitUntil(10_000) { !app.chats.all.value.isNullOrEmpty() }
+        rule.runOnUiThread { app.chat = app.chats.past("my-website", "old") }
+        shows("Your page is ready")
+        rule.waitUntil(10_000) { app.chat!!.state.value.let { s -> !s.older && s.items.any { it is com.agentdock.app.chat.UserItem && it.text == "The very first one" } } }
+        val items = app.chat!!.state.value.items
+        assertEquals(items.size, items.map { it.key }.toSet().size)
+        assertTrue(File(f.parentFile, "old.short").length() in 1..50_000)
+        rule.runOnUiThread { app.show(null) }
+
+        shows("New project")
+        app.updates.hide("9.9")
+        @Suppress("UNCHECKED_CAST")
+        rule.runOnUiThread { (app.updates.state as kotlinx.coroutines.flow.MutableStateFlow<com.agentdock.app.data.Update>).value =
+            com.agentdock.app.data.Update.Available(com.agentdock.app.data.Release("9.9", "News", "https://example.invalid/a.apk", 1, null)) }
+        rule.onNodeWithContentDescription("Menu").performClick()
+        shows("Update ready"); rule.onNodeWithText("AgentDock 9.9").assertDoesNotExist()
+        rule.onNodeWithText("Update ready").performClick(); shows("AgentDock 9.9"); picture("54-update")
+    }
+
     @Test fun waitsWithTheUpdateUntilClaudeIsDone() {
         shows("New project")
         val r = com.agentdock.app.data.Release("9.9", "News", "https://example.invalid/a.apk", 1, null)

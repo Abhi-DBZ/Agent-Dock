@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.16.1
+
+- Long chats open fast: the newest messages come first and older ones follow by themselves. After the first time, only what is new is read. Nothing in the chat itself changes
+- While a chat opens you see its name, not "New chat"
+- Tap "Update ready" in the side menu to get the update pop-up, also after "Later"
+
 ## v0.16
 
 - Clean up, in a chat's menu: delete its old files and keep the messages. Choose 1 day, your own number of days or all, and tick what should go: files you sent, pictures or other files Claude made. In a project only files you sent in that chat can go, never your code

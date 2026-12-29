@@ -2,6 +2,7 @@ package com.agentdock.app.data
 
 import android.content.Context
 import android.net.Uri
+import com.agentdock.app.chat.Saved
 import com.agentdock.app.linux.Linux
 import com.agentdock.app.linux.Tar
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +61,7 @@ class Backup(private val ctx: Context, private val scope: CoroutineScope, privat
         var n = 0
         fun add(f: File, name: String) {
             if (f.name.startsWith(".l2s.")) return // Written where its link is.
+            if (name.startsWith("chats/") && name.endsWith(Saved.SHORT)) return // Made anew from the chat.
             val path = f.toPath()
             val time = f.lastModified() / 1000
             if (Files.isSymbolicLink(path)) {

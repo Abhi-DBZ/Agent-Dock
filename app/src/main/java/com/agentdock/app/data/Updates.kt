@@ -40,6 +40,9 @@ class Updates(private val ctx: Context, private val scope: CoroutineScope, priva
 
     fun hide(version: String) { hidden.value = version; prefs.edit().putString("hidden", version).apply() }
 
+    /** Shows the pop-up again, also after "Later". */
+    fun show() { hidden.value = null; prefs.edit().remove("hidden").apply() }
+
     /** A quiet look whenever the app is opened, but not again within a quarter of an hour. */
     fun checkIfStale() { if (System.currentTimeMillis() - prefs.getLong("checked", 0) !in 0..15 * 60 * 1000L) check(quiet = true) }
 

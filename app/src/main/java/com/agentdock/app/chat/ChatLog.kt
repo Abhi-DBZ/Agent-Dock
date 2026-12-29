@@ -2,6 +2,7 @@ package com.agentdock.app.chat
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -44,6 +45,8 @@ data class ChatState(
     val busy: Boolean = false,
     /** The saved messages are still being read. */
     val loading: Boolean = false,
+    /** The newest messages are there; those before them are still being read. */
+    val older: Boolean = false,
     val mode: String = "default",
     val model: String = "default",
     /** How hard Claude thinks: "default", or one of [Words.EFFORTS]. */
@@ -79,10 +82,32 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
     fun update(change: (ChatState) -> ChatState) { state = change(state) }
     fun snapshot(): ChatState { state = state.copy(items = items.toList(), asks = asks.toList()); return state }
 
-    /** Puts the messages of a saved chat, read into [saved], before anything already here. */
-    fun adopt(saved: ChatLog) { items.addAll(0, saved.items) }
+    /** How many of the first [items] came from [adopt]. */
+    private var adopted = 0
 
-    private fun key(kind: String) = "$prefix$kind${next++}"
+    /** Puts the messages of a saved chat, read into [saved], before anything written since. Takes the place of what was adopted before. */
+    fun adopt(saved: ChatLog) {
+        items.subList(0, adopted).clear()
+        items.addAll(0, saved.items)
+        adopted = saved.items.size
+        tools += saved.tools
+    }
+
+    /** The saved line being read: its pieces get the same keys each time, so a chat stays where it is while older messages arrive. */
+    private var line = ""
+    private val used = HashSet<String>()
+    private fun key(kind: String): String {
+        if (line.isNotEmpty()) for (n in 0..99) "$prefix$kind$line-$n".let { if (n >= piece && used.add(it)) { piece = n + 1; return it } }
+        return "$prefix$kind${next++}"
+    }
+    private var piece = 0
+    /** Names of the steps shown so far. */
+    private val tools = HashSet<String>()
+    /** A picture that was kept is no longer there. */
+    internal var lost = false
+        private set
+    /** Number of messages and texts. */
+    internal fun said() = items.count { it is UserItem || it is TextItem }
     private fun replace(key: String, change: (Item) -> Item): Boolean {
         val i = items.indexOfLast { it.key == key }
         if (i >= 0) items[i] = change(items[i])
@@ -296,7 +321,8 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
     private fun tool(b: JSONObject) {
         val id = b.str("id")
         val input = b.optJSONObject("input") ?: JSONObject()
-        if (!replace(id) { (it as ToolItem).copy(input = input) }) items += ToolItem(id, b.str("name"), input)
+        // Looked for only when it is there: a long chat has thousands.
+        if (tools.add(id) || !replace(id) { (it as ToolItem).copy(input = input) }) items += ToolItem(id, b.str("name"), input)
     }
 
     private fun assistant(m: JSONObject) {
@@ -350,7 +376,9 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
     }
 
     private fun pictures(blocks: JSONArray) = blocks.objects().filter { it.str("type") == "image" }
-        .mapNotNull { b -> b.optJSONObject("source")?.str("data")?.takeIf { it.isNotEmpty() }?.let(keep) }
+        .mapNotNull { b ->
+            b.str("kept").ifEmpty { null }?.also { if (!File(it).isFile) lost = true } ?: b.optJSONObject("source")?.str("data")?.takeIf { it.isNotEmpty() }?.let(keep)
+        }
 
     private fun plain(c: Any?): String = when (c) {
         is String -> c
@@ -380,22 +408,57 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
 
     /** Fills the chat from a saved one (Claude Code's own .jsonl file). */
     fun load(lines: Sequence<String>) {
-        for (line in lines) {
-            if (!line.contains("\"message\"")) continue
-            val m = runCatching { JSONObject(line) }.getOrNull() ?: continue
-            if (m.optBoolean("isSidechain") || m.optBoolean("isMeta") || m.optBoolean("isCompactSummary") || m.optBoolean("isVisibleInTranscriptOnly")) continue
-            when (m.str("type")) {
-                "assistant" -> assistant(m)
-                "user" -> {
-                    user(m)
-                    typed(m)?.let { (text, photos) ->
-                        items += UserItem(key("u"), text, photos, if (photos == 0) emptyList() else m.optJSONObject("message")?.optJSONArray("content")?.let(::pictures).orEmpty())
-                    }
-                }
+        for (line in lines) take(line)
+        done()
+    }
+
+    /** Takes one line of a saved chat. Returns what is needed to show it again, which can be taken in its place, or null when it shows nothing. */
+    internal fun take(text: String): JSONObject? {
+        if (!text.contains("\"message\"")) return null
+        val whole = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        if (whole.optBoolean("isSidechain") || whole.optBoolean("isMeta") || whole.optBoolean("isCompactSummary") || whole.optBoolean("isVisibleInTranscriptOnly")) return null
+        val type = whole.str("type")
+        if (type != "assistant" && type != "user") return null
+        val m = shorter(whole)
+        line = m.str("uuid"); piece = 0
+        if (type == "assistant") assistant(m)
+        else {
+            user(m)
+            typed(m)?.let { (text, photos) ->
+                items += UserItem(key("u"), text, photos, if (photos == 0) emptyList() else m.optJSONObject("message")?.optJSONArray("content")?.let(::pictures).orEmpty())
             }
         }
+        line = ""
+        return m
+    }
+
+    /** After the last [take]. */
+    internal fun done() {
         settle()
         state = state.copy(busy = false)
+    }
+
+    /** Only what the chat shows: pictures as files, results as short as they are shown, and nothing else Claude Code keeps for itself. */
+    private fun shorter(m: JSONObject): JSONObject {
+        fun JSONObject.only(vararg keys: String) = JSONObject().also { o -> keys.forEach { k -> if (!isNull(k)) o.put(k, get(k)) } }
+        fun picture(b: JSONObject) = JSONObject().put("type", "image").put("kept", pictures(JSONArray().put(b)).firstOrNull())
+        val content = m.optJSONObject("message")?.opt("content")
+        val short = if (content !is JSONArray) content else JSONArray(content.objects().mapNotNull { b ->
+            when (b.str("type")) {
+                "text" -> b.only("type", "text")
+                "thinking" -> b.only("type", "thinking")
+                "tool_use" -> b.only("type", "id", "name", "input")
+                "image" -> picture(b)
+                "tool_result" -> {
+                    val c = b.opt("content")
+                    val all = JSONArray().put(JSONObject().put("type", "text").put("text", plain(c)))
+                    if (c is JSONArray) c.objects().filter { it.str("type") == "image" }.forEach { all.put(picture(it)) }
+                    b.only("type", "tool_use_id", "is_error").put("content", all)
+                }
+                else -> null
+            }
+        })
+        return m.only("type", "uuid", "error", "isApiErrorMessage", "parent_tool_use_id").put("message", JSONObject().put("content", short))
     }
 
     companion object {

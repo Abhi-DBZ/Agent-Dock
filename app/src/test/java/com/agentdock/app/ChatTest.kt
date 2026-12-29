@@ -5,6 +5,7 @@ import com.agentdock.app.chat.ChatLog
 import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.Doing
 import com.agentdock.app.chat.FileNames
+import com.agentdock.app.chat.Saved
 import com.agentdock.app.chat.Heading
 import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Ask
@@ -353,6 +354,54 @@ class ChatTest {
         assertEquals(listOf("file-BBB"), (items[1] as ToolItem).pictures)
         assertEquals(listOf(Block.Para("See:"), Block.Image("A cat", "/root/my cat.png")), Markdown.parse("See:\n![A cat](/root/my cat.png)"))
         assertTrue(Markdown.parse("Text with ![x](y.png) inside").single() is Block.Para)
+    }
+
+    @Test fun opensALongChatFromItsEnd() {
+        val dir = java.nio.file.Files.createTempDirectory("chat").toFile()
+        val f = File(dir, "c.jsonl"); val short = File(dir, "c.short")
+        var kept = 0
+        val keep = { data: String -> kept++; File(dir, "p$data").apply { writeText(data) }.path }
+        fun l(s: String) = s.replace('\'', '"') + "\n"
+        fun turn(n: Int) = l("{'type':'user','uuid':'u$n','message':{'role':'user','content':[{'type':'image','source':{'data':'$n'}},{'type':'text','text':'Ask $n'}]}}") +
+            l("{'type':'assistant','uuid':'a$n','message':{'content':[{'type':'thinking','thinking':'Hm','signature':'${"x".repeat(500)}'},{'type':'text','text':'One $n'},{'type':'tool_use','id':'t$n','name':'Read','input':{'file_path':'/$n'}}]}}") +
+            l("{'type':'user','uuid':'r$n','toolUseResult':'${"y".repeat(9000)}','message':{'content':[{'type':'tool_result','tool_use_id':'t$n','is_error':${n % 2 == 1},'content':[{'type':'text','text':'${"z".repeat(7000)}'},{'type':'image','source':{'data':'s$n'}}]}]}}")
+        fun ChatLog.shown() = snapshot().items.map { i -> if (i is ToolItem) listOf(i.key, i.name, i.input.toString(), i.result, i.failed, i.pictures) else i }
+        fun plain() = ChatLog("s", keep).apply { load(f.readLines().asSequence()) }.shown()
+        f.writeText((0 until 40).joinToString("") { turn(it) })
+        val before = f.readBytes()
+
+        val (newest, whole) = Saved(f, keep).newest(first = 20_000)
+        assertFalse(whole)
+        val end = newest.shown()
+        assertTrue("enough for a screen, but not all", newest.said() in 8..60)
+        assertEquals("the same messages keep their names", plain().takeLast(end.size - 5), end.takeLast(end.size - 5))
+        assertTrue(Saved(f, keep).newest().second)
+
+        assertEquals(plain(), Saved(f, keep).all().shown())
+        assertTrue("small", short.length() in 1..f.length() * 3 / 5)
+        kept = 0
+        assertEquals(plain().size, Saved(f, keep).all().shown().size); assertEquals("only plain() read the pictures again", 80, kept)
+
+        // A step whose result came later, and a line still being written.
+        val late = turn(40).lines()
+        f.appendText(late[0] + "\n" + late[1] + "\n"); Saved(f, keep).all()
+        f.appendText(late[2] + "\n" + late[0].replace("u40", "u41").replace("Ask 40", "Half"))
+        assertEquals(plain(), Saved(f, keep).all().shown())
+        f.appendText("\n"); val size = Saved(f, keep).all().shown()
+        assertEquals(plain(), size)
+        assertEquals("Claude Code's file is left alone", before.toList(), f.readBytes().take(before.size))
+
+        // Whatever doesn't fit any more is made anew.
+        File(dir, "p7").delete(); assertEquals(plain(), Saved(f, keep).all().shown()); assertTrue(File(dir, "p7").isFile)
+        short.appendText("{\"cut"); assertEquals(plain(), Saved(f, keep).all().shown())
+        f.writeText((50 until 95).joinToString("") { turn(it) }); assertEquals(plain(), Saved(f, keep).all().shown())
+        f.writeText(turn(1)); assertEquals(plain(), Saved(f, keep).all().shown())
+
+        // What was written since stays after the saved messages, whichever part of them is there.
+        val log = ChatLog().apply { adopt(newest); user("next") }
+        log.adopt(Saved(f, keep).all())
+        assertEquals(listOf("Ask 1", "next"), log.snapshot().items.filterIsInstance<UserItem>().map { it.text })
+        dir.deleteRecursively()
     }
 
     @Test fun readsOnlyWhatWasAddedToAChat() {

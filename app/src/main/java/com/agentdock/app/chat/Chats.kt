@@ -84,10 +84,14 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
             val first = synchronized(this@Chat) { !loaded.also { loaded = true } }
             if (first) {
                 change { update { it.copy(mode = owner.settings.chatMode, model = owner.settings.chatModel, effort = owner.settings.chatEffort, loading = true) } }
-                // Read on the side, so a long chat never holds up the screen.
-                val saved = ChatLog("s", owner.linux::keepPicture)
-                if (file.isFile) runCatching { file.useLines { saved.load(it) } }
-                change { adopt(saved); update { it.copy(loading = false) } }
+                // The newest messages come at once. All others are read on the side, so a long chat never holds up the screen.
+                runCatching {
+                    val saved = Saved(file, owner.linux::keepPicture)
+                    val (newest, whole) = saved.newest()
+                    if (whole || newest.said() > 0) change { adopt(newest); update { it.copy(loading = false, older = !whole) } }
+                    if (!whole) saved.all().let { all -> change { adopt(all) } }
+                }
+                change { update { it.copy(loading = false, older = false) } }
             }
             synchronized(this@Chat) { start() }
         }
@@ -543,6 +547,7 @@ class Chats(
         File(dir, "$id.jsonl").delete()
         File(dir, "$id.title").delete()
         File(dir, "$id.moved").delete()
+        File(dir, id + Saved.SHORT).delete()
         File(dir, id).takeIf { it.isDirectory }?.let(linux::delete)
     }
 

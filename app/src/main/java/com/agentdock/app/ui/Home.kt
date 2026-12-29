@@ -139,7 +139,7 @@ fun HomeMenu(
                     .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                     UsageList(limits, short = true)
                 }
-                MenuRow(Icons.Outlined.Settings, "Settings", if (releaseOf(update) != null) "Update ready" else null, onSettings)
+                MenuRow(Icons.Outlined.Settings, "Settings", if (releaseOf(update) != null) "Update ready" else null, onNote = { app.updates.show() }, onClick = onSettings)
                 Spacer(Modifier.height(4.dp))
             }
         },
@@ -220,13 +220,13 @@ internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Un
 
 /** One line of the menu; lower than Material's own, so more chats fit. */
 @Composable
-private fun MenuRow(icon: ImageVector, text: String, note: String? = null, onClick: () -> Unit) {
+private fun MenuRow(icon: ImageVector, text: String, note: String? = null, onNote: () -> Unit = {}, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Icon(icon, null, tint = cs.onSurfaceVariant)
         Text(text, Modifier.weight(1f), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-        if (note != null) Text(note, color = cs.primary, style = MaterialTheme.typography.labelLarge)
+        if (note != null) Text(note, Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onNote).padding(horizontal = 10.dp, vertical = 8.dp), color = cs.primary, style = MaterialTheme.typography.labelLarge)
     }
 }
 

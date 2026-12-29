@@ -201,6 +201,7 @@ import com.agentdock.app.chat.Words
 import com.agentdock.app.data.Settings
 import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -268,7 +269,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     // Until something was written there is nothing to name.
     val named = state.items.isNotEmpty()
     val name = title?.takeIf { named } ?: state.items.firstNotNullOfOrNull { it as? UserItem }?.let { it.text.lineSequence().first().ifEmpty { "Photo" } }
-        ?: if (quick) "New chat" else chat.project
+        ?: (if (state.loading) title ?: app.chats.all.value?.firstOrNull { it.id == chat.id }?.title else null) ?: if (quick) "New chat" else chat.project
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
         find?.let { q ->
@@ -277,9 +278,9 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
         } ?: ChatTop(name, if (quick || !named) null else chat.project, state, onRename = if (named) ({ sheet = "rename" }) else null, onBack, onMenu, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
             onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
-            onChanges = { sheet = "changes" }, onSave = if (named) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null, onClean = { sheet = "clean" })
+            onChanges = { sheet = "changes" }, onSave = if (named && !state.older) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null, onClean = { sheet = "clean" })
         CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, files) }, LocalOpen provides openIt) { Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (state.loading) Unit else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
+            if (state.loading) Waiting() else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), onType = { typing.requestFocus(); keyboard?.show() }, onNewProject, onSwitch, onChanged = { reload++ })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
                 if (state.busy && state.asks.isEmpty()) item("busy") { Working(state, current != null) }
                 if (turn.isNotEmpty()) item("changed") { Changed(turn) { sheet = "changes" } }
@@ -291,6 +292,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                         else Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
                     }
                 }
+                if (state.older) item("older") { Box(Modifier.fillMaxWidth().padding(vertical = 16.dp).semantics { contentDescription = "Loading older messages" }, Alignment.Center) { Dots() } }
             } }
             // Whatever scrolls up fades out under the header instead of being cut off.
             val back = MaterialTheme.colorScheme.surface
@@ -347,6 +349,14 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             }
         })
     }
+}
+
+/** In the middle while a chat is read. Not for a moment only, which would just flicker. */
+@Composable
+private fun Waiting() {
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(300); long = true }
+    if (long) Box(Modifier.fillMaxSize().semantics { contentDescription = "Loading chat" }, Alignment.Center) { Dots(Modifier.size(28.dp)) }
 }
 
 /** The levels the chosen model knows; empty when it has none. All of them until Claude has started and told. */
