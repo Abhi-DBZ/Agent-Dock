@@ -68,6 +68,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -80,14 +82,17 @@ val LocalPictures = staticCompositionLocalOf<() -> List<File>> { { emptyList() }
 private val PICTURES = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 internal fun isPicture(f: File) = f.extension.lowercase() in PICTURES
 
+/** One picture is read at a time, so a chat full of them never needs the memory for all at once. */
+private val reading = Mutex()
+
 private suspend fun decode(f: File, max: Int): Bitmap? = withContext(Dispatchers.IO) {
-    runCatching {
+    reading.withLock { runCatching {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val long = maxOf(info.size.width, info.size.height)
             if (long > max) d.setTargetSize((info.size.width.toLong() * max / long).toInt().coerceAtLeast(1), (info.size.height.toLong() * max / long).toInt().coerceAtLeast(1))
         }
-    }.getOrNull()
+    }.getOrNull() }
 }
 
 private sealed interface Shown { data object Loading : Shown; data object Broken : Shown; class Ready(val bitmap: Bitmap) : Shown }
