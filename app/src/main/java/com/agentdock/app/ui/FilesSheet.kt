@@ -43,7 +43,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -138,7 +137,7 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
     var kind by remember { mutableStateOf<Kind?>(null) }
     /** What is looked for in the names of files and chats; null when the search is closed. */
     var query by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         val every = files.orEmpty()
         // The search takes the title's place, as it does in the side menu.
         val q = query

@@ -30,7 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -139,7 +138,7 @@ internal fun CleanUpSheet(chat: Chat, onDismiss: () -> Unit) {
         val f = found ?: return@produceState
         value = withContext(Dispatchers.IO) { f.older(when (pick) { 0 -> 1; 1 -> days; else -> null }).let { listOf(it.sent, it.pictures, it.others) }.map { l -> l to l.sumOf(File::length) } }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 20.dp)) {
             Text("Clean up this chat", style = type.titleLarge, modifier = Modifier.padding(top = 8.dp))
             Text(if (work) "Your messages and your project's own files stay. Only files you sent in this chat can go." else "Your messages stay. Deleted files can't be brought back.",

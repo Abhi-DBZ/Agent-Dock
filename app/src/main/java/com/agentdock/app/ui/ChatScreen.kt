@@ -132,7 +132,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SmallFloatingActionButton
@@ -824,7 +823,7 @@ private fun MessageSheet(item: Item, onDismiss: () -> Unit, onEdit: (String) -> 
     val ctx = LocalContext.current
     val app = ctx.app
     val text = written(item) ?: return
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         @Composable
         fun row(icon: ImageVector, label: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -848,7 +847,7 @@ private fun PromptsSheet(draft: String, onDismiss: () -> Unit, onPick: (String) 
     val s = LocalContext.current.app.settings
     val prompts by s.prompts.collectAsState()
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         Text("Saved prompts", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         LazyColumn {
             if (draft.isNotBlank() && draft.trim() !in prompts) item { TextButton(onClick = { s.setPrompts(listOf(draft.trim()) + prompts) }, Modifier.padding(horizontal = 12.dp)) { Text("Save what you typed") } }
@@ -1099,7 +1098,7 @@ private fun RowScope.Setting(icon: ImageVector, text: String, onClick: () -> Uni
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PickSheet(title: String, options: List<Choice>, selected: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             options.forEach { o ->
@@ -1119,7 +1118,7 @@ private fun PickSheet(title: String, options: List<Choice>, selected: String, on
 @Composable
 private fun PastSheet(chats: List<PastChat>, current: String, onDismiss: () -> Unit, onOpen: (PastChat) -> Unit, onDelete: (PastChat) -> Unit) {
     var deleting by remember { mutableStateOf<PastChat?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         Text("Past chats", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (chats.isEmpty()) Text("Chats in this project show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
         LazyColumn(Modifier.padding(horizontal = 16.dp)) {

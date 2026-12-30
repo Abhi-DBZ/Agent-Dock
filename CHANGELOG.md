@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.5
+
+- Pages that slide up from the bottom, such as Files, Clean up and the list of models, open at full height and close with one Back
+
 ## v0.18.4
 
 - Files, on the start page and in a chat, can be searched by name and filtered: Pictures, Videos, Documents, Pages, Code and Other. On the start page the search finds the name of a chat too

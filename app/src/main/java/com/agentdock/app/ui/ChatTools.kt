@@ -25,7 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -78,7 +77,7 @@ internal fun ChangesSheet(project: String, messages: List<Item>?, only: String? 
         val cwd = tab ?: return@LaunchedEffect
         if (cwd !in git) git = git + (cwd to withContext(Dispatchers.IO) { runCatching { app.github.changes(cwd) } })
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         Text("What changed", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (messages != null && repos.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp)) {
             FilterChip(tab == null, { tab = null }, { Text("This chat") })

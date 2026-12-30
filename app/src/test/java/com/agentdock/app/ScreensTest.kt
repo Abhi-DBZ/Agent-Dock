@@ -591,6 +591,16 @@ class ScreensTest {
 
     private fun gone(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
 
+    @Test fun closesAPageFromTheBottomWithOneBack() {
+        for (n in 1..20) File(app.linux.projects, "my-website/note-$n.txt").writeText("x")
+        shows("What should we work on?")
+        rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Files").performClick()
+        shows("Files from all chats"); shows("note-")
+        rule.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        gone("Files from all chats")
+        assertFalse(rule.activity.isFinishing)
+    }
+
     @Test fun listsTheFilesOfAllChats() {
         val chat = File(app.linux.projects, "chat-33333333").apply { mkdirs() }
         File(app.linux.chatFolder("chat-33333333").apply { mkdirs() }, "33333333-0000-4000-8000-000000000000.jsonl").writeText(
