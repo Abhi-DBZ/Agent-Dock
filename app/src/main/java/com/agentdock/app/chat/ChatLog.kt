@@ -15,7 +15,8 @@ data class UserItem(
     override val key: String, val text: String, val photos: Int = 0, val pictures: List<String> = emptyList(),
     val queued: Boolean = false, val uuid: String = "", val wait: Wait = Wait.NEXT,
 ) : Item
-data class TextItem(override val key: String, val text: String, val live: Boolean = false) : Item
+/** [time] is when it was written (milliseconds), or 0 when that isn't known. */
+data class TextItem(override val key: String, val text: String, val live: Boolean = false, val time: Long = 0) : Item
 data class ThoughtItem(override val key: String, val text: String, val live: Boolean = false) : Item
 /** Something Claude did. [result] stays null until it is finished; [steps] counts a helper agent's own steps. */
 data class ToolItem(
@@ -231,7 +232,7 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
             "system" -> when (m.str("subtype")) {
                 "init", "status" -> m.str("permissionMode").takeIf { it.isNotEmpty() }?.let { state = state.copy(mode = it) }
                 "compact_boundary" -> notice("Earlier messages were summarised to make room")
-                "local_command_output" -> m.str("content").takeIf { it.isNotBlank() }?.let { items += TextItem(key("t"), it) }
+                "local_command_output" -> m.str("content").takeIf { it.isNotBlank() }?.let { items += TextItem(key("t"), it, time = System.currentTimeMillis()) }
             }
             "rate_limit_event" -> m.optJSONObject("rate_limit_info")?.optJSONObject("unifiedWindows")?.optJSONObject("five_hour")
                 ?.optDouble("utilization", -1.0)?.takeIf { it >= 0 }?.let { state = state.copy(used = Math.round(it * 100).toInt()) }
@@ -340,7 +341,7 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
                 if (error.isNotEmpty() || m.optBoolean("isApiErrorMessage")) {
                     val signIn = error == "authentication_failed"
                     notice(if (signIn) "You're not signed in to Claude yet." else text, error = true, signIn = signIn)
-                } else finish(text, { it is TextItem }) { TextItem(it, text) }
+                } else finish(text, { it is TextItem }) { TextItem(it, text, time = time(m)) }
             }
             "thinking" -> finish(b.str("thinking"), { it is ThoughtItem }) { ThoughtItem(it, b.str("thinking")) }
             "tool_use" -> tool(b)
@@ -367,9 +368,14 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
         if (m.str("parent_tool_use_id").isNotEmpty()) return
         val content = m.optJSONObject("message")?.optJSONArray("content")?.objects().orEmpty()
         for (b in content) when (b.str("type")) {
-            "tool_result" -> replace(b.str("tool_use_id")) {
-                (it as? ToolItem)?.copy(result = plain(b.opt("content")), failed = b.optBoolean("is_error"),
-                    pictures = (b.opt("content") as? JSONArray)?.let(::pictures).orEmpty()) ?: it
+            "tool_result" -> {
+                val result = plain(b.opt("content"))
+                replace(b.str("tool_use_id")) {
+                    (it as? ToolItem)?.copy(result = result, failed = b.optBoolean("is_error"),
+                        pictures = (b.opt("content") as? JSONArray)?.let(::pictures).orEmpty()) ?: it
+                }
+                // What the person wrote with their no is a message like any other.
+                if (b.optBoolean("is_error") && result.startsWith(NO)) items += UserItem(key("u"), result.removePrefix(NO))
             }
             "text" -> if (b.str("text").startsWith(INTERRUPTED)) notice("Stopped")
         }
@@ -395,7 +401,7 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
                 notice(why.ifBlank { "Something went wrong. Try sending it again." }, error = true)
             }
         } else if (!aborted && m.str("result").isNotBlank() && turn.none { it is TextItem }) {
-            items += TextItem(key("t"), m.str("result")) // Answers to /commands come only here.
+            items += TextItem(key("t"), m.str("result"), time = System.currentTimeMillis()) // Answers to /commands come only here.
         }
         settle()
         // After a stop Claude Code counts none, but goes on with the messages that wait.
@@ -416,7 +422,7 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
     internal fun take(text: String): JSONObject? {
         if (!text.contains("\"message\"")) return null
         val whole = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        if (whole.optBoolean("isSidechain") || whole.optBoolean("isMeta") || whole.optBoolean("isCompactSummary") || whole.optBoolean("isVisibleInTranscriptOnly")) return null
+        if (HIDDEN.any(whole::optBoolean)) return null
         val type = whole.str("type")
         if (type != "assistant" && type != "user") return null
         val m = shorter(whole)
@@ -458,10 +464,15 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
                 else -> null
             }
         })
-        return m.only("type", "uuid", "error", "isApiErrorMessage", "parent_tool_use_id").put("message", JSONObject().put("content", short))
+        return m.only("type", "uuid", "timestamp", "error", "isApiErrorMessage", "parent_tool_use_id").put("message", JSONObject().put("content", short))
     }
 
     companion object {
+        /** Stands before what the person wrote when they said no to something. */
+        internal const val NO = "The user said no to this and wrote: "
+        /** Marks of saved lines that were never on the screen. */
+        internal val HIDDEN = listOf("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTranscriptOnly")
+        private fun time(m: JSONObject) = runCatching { OffsetDateTime.parse(m.str("timestamp")).toInstant().toEpochMilli() }.getOrDefault(0L)
         private const val INTERRUPTED = "[Request interrupted by user"
         private const val MAX_RESULT = 6000
         private const val FIVE_HOURS = "5-hour limit"

@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Chat
@@ -30,11 +32,22 @@ class KeepAliveService : Service() {
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AgentDock:session")
                 .apply { setReferenceCounted(false); acquire(MAX_HOLD_MS) }
-        }
+            clock.postDelayed(again, AGAIN_MS)
+        } else if (app.needsPower()) wake?.acquire(MAX_HOLD_MS)
         return START_NOT_STICKY
     }
 
+    private val clock = Handler(Looper.getMainLooper())
+    /** While something is really being done, the time starts over, however long it takes. */
+    private val again = object : Runnable {
+        override fun run() {
+            if (app.needsPower()) wake?.acquire(MAX_HOLD_MS)
+            clock.postDelayed(this, AGAIN_MS)
+        }
+    }
+
     override fun onDestroy() {
+        clock.removeCallbacks(again)
         runCatching { wake?.release() }
         wake = null
         super.onDestroy()
@@ -44,8 +57,9 @@ class KeepAliveService : Service() {
         private const val ID = 1
         private const val COUNT = "count"
         private const val BUILD = "build"
-        /** Safety cap: the wake lock lets go after 6 hours even if a session was forgotten. */
+        /** Safety cap: the wake lock lets go after 6 hours without work, even if a session was forgotten. */
         private const val MAX_HOLD_MS = 6 * 60 * 60 * 1000L
+        private const val AGAIN_MS = 30 * 60 * 1000L
 
         fun start(ctx: Context, sessions: Int, build: Boolean = false) {
             runCatching { ctx.startForegroundService(Intent(ctx, KeepAliveService::class.java).putExtra(COUNT, sessions).putExtra(BUILD, build)) }
@@ -112,7 +126,8 @@ object Notices {
         val ask = chat.state.value.asks.firstOrNull().takeIf { !finished && !locked }
         val b = plain(ctx, title, where).setContentIntent(PendingIntent.getActivity(ctx, 0, chatIntent(ctx, chat.project, chat.id), FLAGS))
         if (ask != null) {
-            val what = Words.detail(ask.tool, ask.input).take(600)
+            val risks = Words.risks(ask).joinToString("") { it.title + (if (it.about.isEmpty()) "" else ": ${it.about}") + "\n" }
+            val what = (risks + Words.detail(ask.tool, ask.input)).take(600)
             b.setContentTitle(Words.ask(ask)).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(plain(ctx, title, where).build())
             if (what.isNotBlank()) b.setContentText(what).setStyle(Notification.BigTextStyle().bigText(what))
             // Questions and plans need more than yes or no. A change to a file isn't shown here, so it is looked at in the app.

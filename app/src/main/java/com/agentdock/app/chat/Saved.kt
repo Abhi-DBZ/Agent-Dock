@@ -83,7 +83,7 @@ internal class Saved(private val raw: File, private val keep: (String) -> String
 
     companion object {
         const val SHORT = ".short"
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val MARK = "{\"v\":"
         private const val MOST = 1L shl 25
         /** Messages and texts that surely fill a screen. */

@@ -44,13 +44,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentdock.app.chat.Block
 import com.agentdock.app.chat.FileNames
 import com.agentdock.app.chat.Markdown
 import kotlinx.coroutines.delay
 import java.io.File
+import kotlin.math.abs
 
 @Composable
 private fun styled(text: String): AnnotatedString {
@@ -58,30 +70,84 @@ private fun styled(text: String): AnnotatedString {
     val open = LocalOpen.current
     val find = LocalFile.current
     return remember(text, cs, open, find) {
-        // Easy to see on any page, pitch black too, where a grey box is not.
-        val box = cs.primary.copy(alpha = if (cs.surface.luminance() < 0.5f) 0.28f else 0.12f)
+        val ink = cs.markInk
         buildAnnotatedString {
             for (s in Markdown.inline(text)) {
                 val style = SpanStyle(
                     fontWeight = if (Markdown.Style.BOLD in s.styles) FontWeight.SemiBold else null,
                     fontStyle = if (Markdown.Style.ITALIC in s.styles) FontStyle.Italic else null,
                     fontFamily = if (Markdown.Style.CODE in s.styles) FontFamily.Monospace else null,
-                    color = if (Markdown.Style.CODE in s.styles) cs.primary else androidx.compose.ui.graphics.Color.Unspecified,
-                    background = if (Markdown.Style.CODE in s.styles) box else androidx.compose.ui.graphics.Color.Unspecified,
+                    color = if (Markdown.Style.CODE in s.styles) ink else Color.Unspecified,
                     textDecoration = if (Markdown.Style.STRIKE in s.styles) TextDecoration.LineThrough else null,
                 )
                 val url = s.url
+                val from = length
                 if (url != null) withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = cs.primary, textDecoration = TextDecoration.Underline)))) {
                     withStyle(style) { append(s.text) }
                 } else {
                     // The name of a file that is there can be tapped, and has a line under it to say so.
                     val file = if (open == null || Markdown.Style.CODE !in s.styles) null else FileNames.only("`${s.text}`")?.let(find)
-                    if (file != null) withLink(LinkAnnotation.Clickable(file.path, TextLinkStyles(SpanStyle(color = cs.primary, textDecoration = TextDecoration.Underline))) { open?.invoke(file) }) { withStyle(style) { append(s.text) } }
+                    if (file != null) withLink(LinkAnnotation.Clickable(file.path, TextLinkStyles(SpanStyle(color = ink, textDecoration = TextDecoration.Underline))) { open?.invoke(file) }) { withStyle(style) { append(s.text) } }
                     else withStyle(style) { append(s.text) }
                 }
+                if (Markdown.Style.CODE in s.styles) addStringAnnotation(MARK, "", from, length)
             }
         }
     }
+}
+
+private const val MARK = "mark"
+
+/** The box behind highlighted words: easy to see on any page, pitch black too, where a grey box is not. */
+private val ColorScheme.markBox get() = primary.copy(alpha = if (surface.luminance() < 0.5f) 0.28f else 0.12f)
+
+/** The words in that box: the main colour, made stronger where it would be too pale to read. */
+internal val ColorScheme.markInk: Color get() {
+    val back = markBox.compositeOver(surfaceContainerHigh) // Where it is hardest to read.
+    return (0..10).map { lerp(primary, onSurface, it / 10f) }.firstOrNull { contrast(it, back) >= 4.5f } ?: onSurface
+}
+
+internal fun contrast(a: Color, b: Color): Float {
+    val (low, high) = listOf(a.luminance(), b.luminance()).sorted()
+    return (high + 0.05f) / (low + 0.05f)
+}
+
+/** Text whose highlighted words stand in rounded boxes. Android's own background for text has only sharp corners. */
+@Composable
+private fun Rich(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip) {
+    if (text.getStringAnnotations(MARK, 0, text.length).isEmpty()) { Text(text, modifier, color, style = style, maxLines = maxLines, overflow = overflow); return }
+    var drawn by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val box = MaterialTheme.colorScheme.markBox
+    Text(text, modifier.drawBehind {
+        val l = drawn ?: return@drawBehind
+        val side = 2.dp.toPx()
+        val gap = 1.5.dp.toPx()
+        val shown = l.layoutInput.text
+        for (m in shown.getStringAnnotations(MARK, 0, shown.length)) for (n in l.getLineForOffset(m.start)..l.getLineForOffset(maxOf(m.start, m.end - 1))) {
+            if (n >= l.lineCount) break
+            val a = maxOf(m.start, l.getLineStart(n))
+            val b = minOf(m.end, l.getLineEnd(n, visibleEnd = true))
+            if (a >= b) continue
+            val x = l.getHorizontalPosition(a, true)
+            val y = if (b == l.getLineEnd(n, visibleEnd = true)) l.getLineRight(n) else l.getHorizontalPosition(b, true)
+            val top = l.getLineTop(n) + gap
+            drawRoundRect(box, Offset(minOf(x, y) - side, top), Size(abs(y - x) + 2 * side, l.getLineBottom(n) - gap - top), CornerRadius(6.dp.toPx()))
+        }
+    }, color, style = style, maxLines = maxLines, overflow = overflow, onTextLayout = { drawn = it })
+}
+
+/** Plain text in which only the parts in backticks are highlighted. */
+@Composable
+internal fun Marked(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    val ink = MaterialTheme.colorScheme.markInk
+    Rich(remember(text, ink) {
+        buildAnnotatedString {
+            text.split('`').forEachIndexed { n, part ->
+                val from = length
+                if (n % 2 == 0) append(part) else { withStyle(SpanStyle(color = ink, fontFamily = FontFamily.Monospace)) { append(part) }; addStringAnnotation(MARK, "", from, length) }
+            }
+        }
+    }, style, modifier, color)
 }
 
 /** [card] says which of the files named in the text get a card; null for none. */
@@ -111,17 +177,17 @@ private fun Blocks(text: String, card: ((File) -> Boolean)?) {
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((i, b) in blocks.withIndex()) if (i in own) FileCard(own.getValue(i)) else when (b) {
-            is Block.Heading -> Text(styled(b.text), style = if (b.level <= 1) type.titleLarge else if (b.level == 2) type.titleMedium else type.titleSmall,
+            is Block.Heading -> Rich(styled(b.text), style = if (b.level <= 1) type.titleLarge else if (b.level == 2) type.titleMedium else type.titleSmall,
                 modifier = Modifier.padding(top = 4.dp))
-            is Block.Para -> Text(styled(b.text), style = type.bodyLarge)
+            is Block.Para -> Rich(styled(b.text), type.bodyLarge)
             is Block.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
                 // Left out of copied text, where it would stand on a line of its own.
                 DisableSelection { Text(b.marker, style = type.bodyLarge, color = cs.onSurfaceVariant, modifier = Modifier.widthIn(min = 20.dp).padding(end = 6.dp)) }
-                Text(styled(b.text), style = type.bodyLarge)
+                Rich(styled(b.text), type.bodyLarge)
             }
             is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
                 Box(Modifier.width(3.dp).fillMaxHeight().background(cs.outlineVariant, RoundedCornerShape(2.dp)))
-                Text(styled(b.text), style = type.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
+                Rich(styled(b.text), style = type.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
             }
             is Block.Code -> CodeBox(b.text, b.lang)
             is Block.Table -> TableView(b)
@@ -130,7 +196,7 @@ private fun Blocks(text: String, card: ((File) -> Boolean)?) {
                 // Pictures on the web stay links: loading them would tell a stranger that the chat was read.
                 val file = if (b.src.startsWith("http")) null else LocalFile.current(b.src)
                 if (file != null) Picture(file, b.alt)
-                else Text(styled(if (b.src.startsWith("http")) "[${b.alt.ifEmpty { "Picture" }}](${b.src})" else "${b.alt.ifEmpty { "Picture" }} (`${b.src}`)"), style = type.bodyLarge)
+                else Rich(styled(if (b.src.startsWith("http")) "[${b.alt.ifEmpty { "Picture" }}](${b.src})" else "${b.alt.ifEmpty { "Picture" }} (`${b.src}`)"), style = type.bodyLarge)
             }
         }
         if (more.isNotEmpty()) FileCards(more)
@@ -165,7 +231,7 @@ private fun TableView(t: Block.Table) {
             for (c in t.rows[0].indices) Column(Modifier.width(IntrinsicSize.Max).widthIn(max = 260.dp)) {
                 // Rows line up only when every cell is one line high, so long cells are cut; the full text is in the copy.
                 t.rows.forEachIndexed { r, row ->
-                    Text(styled(row[c]), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    Rich(styled(row[c]), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (r == 0) FontWeight.SemiBold else null),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
                 }

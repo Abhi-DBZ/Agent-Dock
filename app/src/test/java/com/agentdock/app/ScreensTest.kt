@@ -5,12 +5,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -38,150 +33,16 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import com.agentdock.app.chat.Chats
-import kotlinx.coroutines.cancel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.ExternalResource
-import org.junit.rules.RuleChain
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.LinkedBlockingQueue
-import kotlin.concurrent.thread
 
-/** The magnifying glass over held text needs a real screen to draw on. */
-@Implements(android.widget.Magnifier::class)
-class NoMagnifier {
-    @Implementation fun show(x: Float, y: Float) = Unit
-    @Implementation fun show(x: Float, y: Float, atX: Float, atY: Float) = Unit
-    @Implementation fun update() = Unit
-    @Implementation fun dismiss() = Unit
-}
-
-/** Runs the real screens on the PC, with a stand-in for Claude Code that plays back a recorded exchange. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h915dp-420dpi")
-class ScreensTest {
-    /** Answers like Claude Code did, waiting where it waited: for the message and for the permission. */
-    private class Fake(private val lines: List<String>) : Process() {
-        private val toApp = PipedOutputStream()
-        private val fromApp = PipedInputStream(1 shl 16)
-        private val input = PipedInputStream(toApp, 1 shl 16)
-        private val output = PipedOutputStream(fromApp)
-        private val got = LinkedBlockingQueue<JSONObject>()
-        private val done = CountDownLatch(1)
-        init {
-            thread(isDaemon = true) {
-                runCatching {
-                    fromApp.bufferedReader().forEachLine {
-                        val m = JSONObject(it)
-                        if (m.optJSONObject("request")?.optString("subtype") == "get_usage") write(usage(m.getString("request_id")))
-                        else if (m.optJSONObject("request")?.optString("subtype") == "cancel_async_message") write("""{"type":"control_response","response":{"subtype":"success","request_id":"${m.getString("request_id")}","response":{"cancelled":true}}}""")
-                        else got.put(m)
-                    }
-                }
-                done.countDown()
-            }
-            thread(isDaemon = true) {
-                runCatching {
-                    fun waitFor(type: String) { while (got.take().getString("type") != type) Unit }
-                    waitFor("control_request")
-                    for ((i, l) in lines.withIndex()) {
-                        if (i == 1) waitFor("user")
-                        write(l)
-                        if (JSONObject(l).getString("type") == "control_request") waitFor("control_response")
-                    }
-                }
-            }
-        }
-        private fun write(line: String) = synchronized(toApp) { toApp.write((line + "\n").toByteArray()); toApp.flush() }
-        private fun usage(id: String) = """{"type":"control_response","response":{"subtype":"success","request_id":"$id","response":{"rate_limits":{"limits":[
-            {"kind":"session","group":"session","percent":9,"resets_at":"2026-12-24T18:10:00+00:00","scope":null},
-            {"kind":"weekly_all","group":"weekly","percent":92.4,"resets_at":"2026-12-30T00:00:00+00:00","scope":null},
-            {"kind":"weekly_scoped","group":"weekly","percent":0,"resets_at":null,"scope":{"model":{"id":null,"display_name":"Fable"}}}]}}}}""".replace("\n", "")
-        override fun getOutputStream(): OutputStream = output
-        override fun getInputStream(): InputStream = input
-        override fun getErrorStream(): InputStream = "".byteInputStream()
-        override fun waitFor(): Int { done.await(); return 0 }
-        override fun exitValue(): Int = if (done.count == 0L) 0 else throw IllegalThreadStateException()
-        override fun destroy() = done.countDown()
-        /** Lets go of the app's threads that wait for it. All tests share them, and there are only 64. */
-        fun end() { destroy(); runCatching { toApp.close() } }
-    }
-    private val fakes = java.util.concurrent.ConcurrentLinkedQueue<Fake>()
-
-    private val app get() = RuntimeEnvironment.getApplication() as AgentApp
-    private val rule = createAndroidComposeRule<MainActivity>()
-
-    private val phone = object : ExternalResource() {
-        override fun before() {
-            val home = File(app.filesDir, "linux/root")
-            File(home, "projects/my-website").mkdirs()
-            File(home, "projects/budget-app").mkdirs()
-            File(home, ".agentdock-ready").writeText("")
-            File(home, "projects/chat-00000001").mkdirs() // Opened once, never written in.
-            File(home, "projects/chat-00000002").mkdirs() // The same, but with a file in it.
-            File(home, "projects/chat-00000002/keep.txt").writeText("x")
-            val chats = app.linux.chatFolder("my-website").apply { mkdirs() }
-            File(chats, "old.jsonl").writeText(javaClass.getResource("/saved.jsonl")!!.readText())
-            app.linux.refresh()
-            app.settings.setDynamicColor(false)
-            val lines = javaClass.getResource("/exchange.jsonl")!!.readText().trim().lines()
-            app.linux.stand = { Fake(lines).also(fakes::add) }
-        }
-        override fun after() { app.chats.scope.cancel(); fakes.forEach { it.end() } }
-    }
-
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(phone).around(rule)
-
-    private fun shows(text: String) {
-        rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.waitForIdle()
-    }
-
-    /** The one on the screen: the closed side menu has the same chats ready. */
-    private fun seen(text: String): SemanticsNodeInteraction {
-        val all = rule.onAllNodesWithText(text)
-        fun here() = all.fetchSemanticsNodes().indices.filter { all[it].isDisplayed() }
-        rule.waitUntil(10_000) { here().size == 1 }
-        return all[here().single()]
-    }
-
-    /** With [menu] only the open menu, which has a window of its own. */
-    private fun picture(name: String, menu: Boolean = false) {
-        val dir = File(System.getenv("SHOTS") ?: return).apply { mkdirs() }
-        val window = org.robolectric.shadows.ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView
-        val bmp = if (menu) rule.onNode(androidx.compose.ui.test.isPopup()).captureToImage().asAndroidBitmap()
-        else if (window == null) rule.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
-        else Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888).also { b -> rule.runOnUiThread { window.draw(android.graphics.Canvas(b)) } }
-        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    private fun menu(item: String) {
-        shows("What should we work on?")
-        rule.onNodeWithContentDescription("Menu").performClick()
-        shows(item)
-        rule.onNodeWithText(item).performClick()
-        rule.waitForIdle()
-    }
-
-    private fun quickFolders() = app.linux.projects.list().orEmpty().filter(Chats::isQuick)
-
+/** The screens, one after another. */
+class ScreensTest : PhoneTest() {
     @Test fun startsAChatByJustTyping() {
         shows("What should we work on?"); shows("Portfolio page"); picture("1-home")
         rule.waitUntil(5_000) { "chat-00000001" !in quickFolders() }
@@ -189,7 +50,7 @@ class ScreensTest {
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
         shows("Save hello.txt?"); picture("2-permission")
-        rule.onNodeWithText("Allow").performClick()
+        rule.onNodeWithText("Allow once").performClick()
         shows("Done"); shows("Ready"); picture("3-finished")
         rule.onNodeWithContentDescription("More").performClick(); shows("Clean up"); picture("50-menu", menu = true)
         rule.onNodeWithText("Find in chat").performClick(); rule.onNodeWithContentDescription("Close search").performClick()
@@ -523,8 +384,8 @@ class ScreensTest {
     }
 
     @Test fun picksHowHardClaudeThinks() {
-        shows("What should we work on?"); shows("Effort")
-        rule.onNodeWithText("Effort").performClick()
+        shows("What should we work on?"); shows("Default effort")
+        rule.onNodeWithText("Default effort").performClick()
         shows("How hard should Claude think?"); shows("Thinks the most"); picture("19-effort")
         rule.onNodeWithText("Extra high").performClick()
         rule.waitUntil(5_000) { app.chat!!.state.value.effort == "xhigh" }
@@ -532,7 +393,7 @@ class ScreensTest {
         app.chat!!.setMode("acceptEdits")
         shows("Accept edits"); picture("20-effort-set")
         // Side by side, equally wide and inside the screen, however long the words are.
-        val parts = listOf("Accept edits", "Default", "Extra high").map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        val parts = listOf("Accept edits", "Opus 5.6", "Extra high").map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
         val width = rule.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().size.width
         parts.zipWithNext { a, b -> assertTrue(a.right <= b.left && a.top == b.top && Math.abs(a.width - b.width) < 3) }
         assertTrue(parts.last().right < width)
@@ -593,8 +454,6 @@ class ScreensTest {
         rule.waitForIdle()
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, rule.activity.requestedOrientation)
     }
-
-    private fun gone(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
 
     @Test fun closesAPageFromTheBottomWithOneBack() {
         for (n in 1..20) File(app.linux.projects, "my-website/note-$n.txt").writeText("x")
@@ -802,9 +661,12 @@ class ScreensTest {
         val task = app.schedules.tasks.value.single()
         assertEquals("Read me the news", task.name)
         assertEquals(1, org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.AlarmManager::class.java)).scheduledAlarms.size)
-        rule.runOnUiThread { app.runTask(task) }
-        val chat = app.chats.open.value.values.first { it !== app.chat && it.state.value.items.isNotEmpty() }
+        lateinit var chat: com.agentdock.app.chat.Chat
+        // Claude Code says how it works at the start of every message.
+        script = script.map { Regex("\"permissionMode\": *\"default\"").replace(it, "\"permissionMode\":\"auto\"") }
+        rule.runOnUiThread { chat = app.runTask(task)!! }
         assertEquals("auto", chat.state.value.mode)
+        assertTrue(app.chats.open.value.values.any { it === chat } && chat !== app.chat)
         assertEquals("a task leaves the usual way of working alone", "default", app.settings.chatMode)
         rule.waitUntil(10_000) { chat.state.value.asks.isNotEmpty() }
         File(app.linux.chatFolder(chat.project).apply { mkdirs() }, "${chat.id}.jsonl").writeText("{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}")
@@ -908,7 +770,7 @@ class ScreensTest {
         assertTrue(app.busy())
         rule.runOnUiThread { app.updates.whenDone.value = r; app.updateIfDone() }
         assertEquals(r, app.updates.whenDone.value)
-        rule.onNodeWithText("Allow").performClick()
+        rule.onNodeWithText("Allow once").performClick()
         shows("Done")
         rule.waitUntil(10_000) { app.updates.whenDone.value == null }
     }
@@ -992,7 +854,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Speak").assertExists()
         rule.onNode(hasSetTextAction()).performTextInput("Save a hello file")
         rule.onNodeWithContentDescription("Send").performClick()
-        shows("Save hello.txt?"); rule.onNodeWithText("Allow").performClick()
+        shows("Save hello.txt?"); rule.onNodeWithText("Allow once").performClick()
         shows("1 file changed"); picture("41-changed")
         rule.onNodeWithText("1 file changed", substring = true).performClick()
         shows("What changed"); shows("written as a whole"); rule.onNodeWithText("hello.txt").performClick(); picture("42-changes")
@@ -1028,7 +890,7 @@ class ScreensTest {
             shows("What should we work on?")
             rule.onNodeWithContentDescription("Talk with Claude").performClick()
             shows("Save hello.txt?"); shows("Waiting for you"); picture("60-voice-ask")
-            rule.onNodeWithText("Allow").performClick()
+            rule.onNodeWithText("Allow once").performClick()
             shows("Speaking"); picture("61-voice-speaking")
             assertEquals(listOf("Save hello.txt?", "Done"), speech.read.toList())
             rule.onNodeWithContentDescription("Stop talking").performClick()

@@ -142,6 +142,9 @@ fun AgentTheme(settings: Settings, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = eased(scheme), content = content)
 }
 
+/** For the number of added lines. The green that suits a dark page is too pale on a light one. */
+internal val ColorScheme.added get() = if (surface.luminance() < 0.5f) Color(0xFF2E9E5B) else Color(0xFF17683A)
+
 fun colourName(seed: Int) = APP_COLOURS.firstOrNull { it.second == seed }?.first ?: "Custom"
 
 @Composable

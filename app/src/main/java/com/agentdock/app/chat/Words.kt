@@ -55,10 +55,40 @@ object Words {
         }
     }
 
-    /** What "always" would mean for this request, or null when it isn't offered. */
-    fun always(a: Ask): String? {
-        val first = a.suggestions?.optJSONObject(0) ?: return null
-        return if (first.str("type") == "setMode") "Allow all edits" else "Always allow"
+    /** What a request does that can't be taken back. */
+    fun risks(a: Ask): List<Risk> = if (a.tool == "Bash" || a.tool == "PowerShell") Risks.of(a.input.str("command")) else emptyList()
+
+    /** What "always" would mean for a request: [covers] says it line by line, with commands and folders in backticks. */
+    class Always(val title: String, val covers: List<String>)
+
+    /** Null when it isn't offered: by Claude Code, or here because the request can't be taken back. [quick]: the chat has no project. */
+    fun always(a: Ask, quick: Boolean = false): Always? {
+        val all = a.suggestions?.objects().orEmpty()
+        if (all.isEmpty() || risks(a).isNotEmpty()) return null
+        val covers = all.flatMap { s ->
+            when (s.str("type")) {
+                "setMode" -> listOf("Switches this chat to \"${mode(s.str("mode"))}\"")
+                "addRules", "replaceRules" -> s.optJSONArray("rules")?.objects().orEmpty().map { Rules.says(it.str("toolName"), it.str("ruleContent")) }
+                "addDirectories" -> s.optJSONArray("directories")?.let { d -> (0 until d.length()).map { "Working in `${d.optString(it)}`" } }.orEmpty()
+                else -> listOf(s.str("type"))
+            }
+        }.distinct()
+        if (all.any { it.str("type") == "setMode" }) return Always(if (all.any { it.str("mode") == "acceptEdits" }) "Allow all edits" else "Always allow", covers)
+        val where = when (all.first().str("destination")) {
+            "localSettings", "projectSettings" -> if (quick) " in this chat" else " in this project"
+            "userSettings" -> " everywhere"
+            "session" -> " until this chat is closed"
+            else -> ""
+        }
+        return Always("Always allow$where", covers)
+    }
+
+    private val MODEL = Regex("\\b(?:Fable|Opus|Sonnet|Haiku) \\d+(?:\\.\\d+)*")
+
+    /** The model that answers. Claude Code calls its own choice "Default" and names the model only in the line about it. */
+    fun model(s: ChatState): String {
+        val c = s.models.firstOrNull { it.value == s.model } ?: return if (s.model == "default") "Default" else s.model.replaceFirstChar(Char::uppercase)
+        return (if (s.model == "default") MODEL.find(c.hint)?.value else null) ?: c.name.substringBefore(" (")
     }
 
     /** The text behind a step: the command, address or search, without the parts already shown as a diff. */

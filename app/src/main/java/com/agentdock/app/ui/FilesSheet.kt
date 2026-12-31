@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -164,14 +162,12 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
                 Row(Modifier.fillMaxWidth().clickable { opened = found }.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (isPicture(f)) Lucide.Image else if (f.extension.lowercase().startsWith("htm")) Lucide.Language else Lucide.Description, null, tint = cs.onSurfaceVariant)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(f.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge, maxLines = if (all) 2 else 1, overflow = TextOverflow.Ellipsis)
-                            if (all) Text(found.where, Modifier.widthIn(max = 104.dp).background(cs.primary.copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        // Cut in the middle, so the kind of file always shows.
+                        Text(f.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                        if (all) Text(found.where, style = MaterialTheme.typography.bodySmall, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val dir = found.dir
                         val folder = if (all) "" else f.parentFile?.takeIf { it.path.startsWith(dir.path + "/") }?.relativeTo(dir)?.path?.plus(", ").orEmpty()
-                        Text(folder + Formatter.formatShortFileSize(ctx, f.length()) + ", " + DateUtils.getRelativeTimeSpanString(f.lastModified()),
+                        Text(folder + Formatter.formatShortFileSize(ctx, f.length()) + ", " + ago(f.lastModified()),
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     SaveButton(f, cs.onSurfaceVariant)

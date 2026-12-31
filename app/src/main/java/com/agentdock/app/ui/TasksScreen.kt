@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,17 +41,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.agentdock.app.app
 import com.agentdock.app.chat.Words
+import com.agentdock.app.data.LastRun
 import com.agentdock.app.data.Task
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -70,8 +79,15 @@ fun TasksScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val app = LocalContext.current.app
     val tasks by app.schedules.tasks.collectAsState()
+    val last by app.schedules.last.collectAsState()
     var editing by remember { mutableStateOf<Task?>(null) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
     val cs = MaterialTheme.colorScheme
+    var batteryFree by remember { mutableStateOf(isBatteryFree(app)) }
+    LifecycleResumeEffect(Unit) {
+        batteryFree = isBatteryFree(app)
+        onPauseOrDispose {}
+    }
     Scaffold(
         topBar = { TopAppBar(title = { Text("Scheduled tasks") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Lucide.ArrowBack, "Back") } }) },
         floatingActionButton = {
@@ -80,25 +96,63 @@ fun TasksScreen(onBack: () -> Unit) {
         },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Text("Claude starts a new chat at the time you set. The phone must be on and online, and each run uses some of your limit. " +
-                    "Allow unrestricted battery use in Settings so Android doesn't stop it.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            if (tasks.isEmpty()) item {
+                Text("Claude starts a new chat at the time you set. The phone must be on and online, and each run uses some of your limit.",
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            }
+            if (!batteryFree) item {
+                Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Lucide.BatteryChargingFull, null, Modifier.size(20.dp), tint = cs.primary)
+                        Text("Android may stop tasks to save battery", Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { openBattery(app, false) }) { Text("Allow") }
+                    }
+                }
             }
             items(tasks, key = { it.id }) { t ->
                 Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.clickable { editing = t }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.name, style = MaterialTheme.typography.bodyLarge)
-                            Text("${days(t.days)}, ${time(t.hour, t.minute)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    val run = last[t.id]
+                    Column(Modifier.clickable { editing = t }.padding(top = 16.dp, bottom = if (run == null) 16.dp else 6.dp)) {
+                        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(t.name, style = MaterialTheme.typography.bodyLarge)
+                                Text("${days(t.days)}, ${time(t.hour, t.minute)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                val next = if (t.on) t.next(ZonedDateTime.now()) else null
+                                Text(if (next == null) "Switched off" else "Next: " + dayAndTime(app, next.toInstant().toEpochMilli()), style = MaterialTheme.typography.bodySmall, color = if (next == null) cs.onSurfaceVariant else cs.primary)
+                            }
+                            Switch(t.on, { app.schedules.save(t.copy(on = it)) })
                         }
-                        Switch(t.on, { app.schedules.save(t.copy(on = it)) })
+                        if (run != null) LastLine(t, run)
                     }
                 }
             }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
-    editing?.let { t -> TaskDialog(t, known = tasks.any { it.id == t.id }, onDismiss = { editing = null }, onDelete = { app.schedules.delete(t.id); editing = null }) { app.schedules.save(it); editing = null } }
+    editing?.let { t -> TaskDialog(t, known = tasks.any { it.id == t.id }, onDismiss = { editing = null }, onDelete = { deleting = t; editing = null }) { app.schedules.save(it); editing = null } }
+    deleting?.let { t ->
+        PopUp(
+            onDismissRequest = { deleting = null }, title = { Text("Delete this task?") },
+            text = { Text("\"${t.name}\" will not run any more. Chats it has made stay.") },
+            confirmButton = { TextButton(onClick = { app.schedules.delete(t.id); deleting = null }) { Text("Delete", color = cs.error) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** How the last time went, and the way to its chat. One that was missed can be made up for. */
+@Composable
+private fun LastLine(t: Task, run: LastRun) {
+    val app = LocalContext.current.app
+    val cs = MaterialTheme.colorScheme
+    val there by produceState(false, run) { value = !run.missed && withContext(Dispatchers.IO) { app.chats.isThere(run.project, run.chat) } }
+    val tint = if (run.missed) cs.error else cs.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (run.missed) Lucide.ErrorOutline else Lucide.Check, null, Modifier.size(16.dp), tint = tint)
+        Text((if (run.missed) "Missed " else "Last run ") + dayAndTime(app, run.time), Modifier.weight(1f).heightIn(min = 40.dp).wrapContentHeight().padding(start = 6.dp), style = MaterialTheme.typography.bodySmall, color = tint)
+        if (run.missed) TextButton(onClick = { app.runTask(t)?.let { app.show(it) } }) { Text("Run now") }
+        else if (there) TextButton(onClick = { app.chats.find(run.project, run.chat)?.let { app.show(it) } }) { Text("Open chat") }
+    }
 }
 
 @Composable

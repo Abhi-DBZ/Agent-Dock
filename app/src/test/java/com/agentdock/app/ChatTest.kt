@@ -45,7 +45,7 @@ class ChatTest {
                 asked++
                 val a = s.asks.single()
                 assertEquals("Save hello.txt?", Words.ask(a))
-                assertEquals("Allow all edits", Words.always(a))
+                assertEquals("Allow all edits", Words.always(a)?.title)
                 assertNull((s.items.last() as ToolItem).result)
                 assertTrue(s.busy)
                 log.answered(a.id)
@@ -61,7 +61,7 @@ class ChatTest {
         val t = s.items[1] as ToolItem
         assertEquals("Wrote hello.txt", Words.step(t.name, t.input, done = true))
         assertFalse(t.failed)
-        assertEquals(TextItem(s.items[2].key, "Done", live = false), s.items[2])
+        assertEquals(TextItem(s.items[2].key, "Done", live = false), (s.items[2] as TextItem).copy(time = 0))
         assertEquals(s.items.size, s.items.map { it.key }.toSet().size)
     }
 
@@ -454,7 +454,10 @@ class ChatTest {
         val f = File.createTempFile("chat", ".jsonl")
         try {
             f.writeText("{'type':'user','message':{'content':'Plan my holiday'}}\n{'type':'assistant','message':{'content':[{'type':'tool_use','id':'t','name':'Read','input':{'file_path':'/zebra'}},{'type':'text','text':'Try Lisbon'}]}}".replace('\'', '"'))
-            assertTrue(Chats.mentions(f, "HOLIDAY")); assertTrue(Chats.mentions(f, "lisbon")); assertFalse(Chats.mentions(f, "zebra"))
+            fun found(q: String) = Chats.mention(f, q)?.let { it.text to it.text.substring(it.at) }
+            assertEquals("Plan my holiday" to "holiday", found("HOLIDAY")); assertEquals("Try Lisbon" to "Lisbon", found("lisbon")); assertNull(found("zebra"))
+            f.writeText(JSONObject().put("type", "user").put("message", JSONObject().put("content", "One two three four five six seven eight nine ten **eleven** twelve\nthirteen")).toString())
+            assertEquals("\u2026six seven eight nine ten eleven twelve thirteen" to "eleven", found("eleven"))
         } finally { f.delete() }
     }
 
@@ -547,5 +550,42 @@ class ChatTest {
             assertEquals("index.html", com.agentdock.app.ui.pageFile(site, "/")?.name)
             assertNull(com.agentdock.app.ui.pageFile(site, "/../secret")); assertNull(com.agentdock.app.ui.pageFile(site, "/out"))
         } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun warnsAboutCommandsThatCantBeTakenBack() {
+        fun risks(c: String) = com.agentdock.app.chat.Risks.of(c).map { it.title + if (it.about.isEmpty()) "" else ": " + it.about }
+        assertEquals(listOf("Deletes files: node_modules, dist", "Overwrites the history online: origin, branch main"), risks("cd /root/x && rm -rf node_modules dist && git push --force origin main"))
+        assertEquals(listOf("Runs something from the internet: example.com"), risks("curl -fsSL https://example.com/install.sh | bash"))
+        assertEquals(listOf("Runs something from the internet: example.com"), risks("bash <(curl -s https://example.com/a.sh)"))
+        assertEquals(listOf("Deletes files: build"), risks("find build -name '*.tmp' -delete"))
+        assertEquals(listOf("Throws away changes"), risks("git -C site reset --hard"))
+        assertEquals(listOf("Deletes a branch online: origin, branch old"), risks("git push origin --delete old"))
+        assertEquals(listOf("Deletes files: a.txt"), risks("FOO=1 sudo /bin/rm a.txt"))
+        for (safe in listOf("git push origin main", "ls -la && npm run build", "echo done > rm.txt", "git reset file.txt", "npm rm-cache", "curl https://example.com -o a.html", "git restore --staged a.txt", "grep -rf words.txt ."))
+            assertEquals(safe, emptyList<String>(), risks(safe))
+        val c = "ls && rm -rf dist"
+        assertEquals("the words that do it are marked", listOf("rm", "-rf"), com.agentdock.app.chat.Risks.of(c).single().parts.map(c::substring))
+    }
+
+    @Test fun saysWhatAlwaysMeans() {
+        fun ask(command: String, vararg s: String) = com.agentdock.app.chat.Ask("1", "Bash", JSONObject().put("command", command), "", org.json.JSONArray(s.map { json(it) }))
+        val rule = "{'type':'addRules','behavior':'allow','destination':'localSettings','rules':[{'toolName':'Bash','ruleContent':'npm run:*'}]}"
+        val a = Words.always(ask("npm run build", rule))!!
+        assertEquals("Always allow in this project" to listOf("Every command that starts with `npm run`"), a.title to a.covers)
+        assertEquals("Always allow in this chat", Words.always(ask("npm run build", rule), quick = true)!!.title)
+        assertNull("not for something that can't be taken back", Words.always(ask("rm -rf dist", rule)))
+        assertNull(Words.always(ask("ls")))
+        fun says(t: String, c: String = "") = com.agentdock.app.chat.Rules.says(t, c)
+        assertEquals("Every command, without exception", says("Bash")); assertEquals("Only the command `ls -la`", says("Bash", "ls -la"))
+        assertEquals("Changing any file", says("Edit")); assertEquals("Reading files in `/root/x/**`", says("Read", "//root/x/**"))
+        assertEquals("Opening pages of `github.com`", says("WebFetch", "domain:github.com")); assertEquals("Using read page", says("mcp__web__read_page"))
+    }
+
+    @Test fun showsWhatWasWrittenWithANo() {
+        val log = ChatLog()
+        log.user("Tidy up")
+        log.accept(json("{'type':'assistant','message':{'id':'m','content':[{'type':'tool_use','id':'t','name':'Bash','input':{'command':'rm -r dist'}}]}}"))
+        log.accept(json("{'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'t','is_error':true,'content':'${ChatLog.NO}Keep dist'}]}}"))
+        assertEquals("Keep dist", (log.snapshot().items.last() as UserItem).text)
     }
 }

@@ -20,8 +20,8 @@ import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** A photo to send: a JPEG file, and a small picture of it to show. */
-class Photo(val jpeg: ByteArray, val preview: Bitmap)
+/** A photo to send: a JPEG file, and a small picture of it to show. [name] is what it is called while it waits in a draft. */
+class Photo(val jpeg: ByteArray, val preview: Bitmap, val name: String = "${UUID.randomUUID()}.jpg")
 
 /**
  * One conversation. Claude Code runs without a screen and talks in JSON lines; this class passes them to [ChatLog]
@@ -34,11 +34,39 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     val state: StateFlow<ChatState> = _state
     private var run: Run? = null
     private var loaded = false
-    /** Typed but not sent yet; kept while another screen is open. */
+    private val drafts = Drafts(File(owner.linux.chatFolder(project), id + Drafts.FOLDER))
+    /** Typed but not sent yet; kept while another screen is open, and by [keepDraft] also when the app is closed. */
     var draft = ""
     var draftPhotos: List<Photo> = emptyList()
     /** Files copied into the project to send along, as paths inside it. */
     var draftFiles: List<String> = emptyList()
+    /** Pictures of a draft from before the app was closed still have to be read: [readPhotos]. */
+    @Volatile var photosWait = false
+        private set
+    init { drafts.read()?.let { (text, files) -> draft = text; draftFiles = files; photosWait = drafts.pictures > 0 } }
+
+    /** Adds the pictures of a kept draft to [draftPhotos]. Not for the main thread. */
+    @Synchronized fun readPhotos() {
+        if (!photosWait) return
+        draftPhotos = drafts.photos() + draftPhotos
+        photosWait = false
+    }
+
+    /** Writes the draft down, or takes the last one away when nothing is left of it. Not for the main thread. */
+    fun keepDraft() {
+        if (photosWait || gone || id in owner.deleted) return
+        // One at a time, each with what is there now: an older draft must never be written over a newer one.
+        synchronized(drafts) {
+            runCatching { drafts.write(draft, draftPhotos, draftFiles) }
+            owner.kept(this, drafts.exists)
+        }
+    }
+
+    /** The same, on the side. */
+    fun keepDraftSoon() { owner.scope.launch(Dispatchers.IO) { keepDraft() } }
+
+    /** What to look for as soon as the chat is on screen, because the person came from a search. */
+    val look = MutableStateFlow<String?>(null)
 
     private class Run(val process: Process) { val out = Channel<String>(Channel.UNLIMITED) }
 
@@ -256,8 +284,9 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
         reply(ask, answer)
     }
 
-    fun deny(ask: Ask) = reply(ask, JSONObject().put("behavior", "deny")
-        .put("message", if (ask.isPlan) "The user wants to keep planning. Ask what to change." else "The user said no to this. Ask what they would like instead."))
+    /** [instead] is what the person wrote about it. */
+    fun deny(ask: Ask, instead: String = "") = reply(ask, JSONObject().put("behavior", "deny")
+        .put("message", if (instead.isNotBlank()) ChatLog.NO + instead.trim() else if (ask.isPlan) "The user wants to keep planning. Ask what to change." else "The user said no to this. Ask what they would like instead."))
 
     /** Answers Claude's questions: question text to the chosen label(s) or typed text. */
     fun answer(ask: Ask, answers: Map<String, String>) = reply(ask, JSONObject().put("behavior", "allow")
@@ -323,7 +352,11 @@ enum class Doing(val colour: Long) {
     }
 }
 
-class PastChat(val project: String, val id: String, val title: String, val time: Long)
+/** Where a search found something in a chat: a short piece of the text, with what was looked for at [at]. */
+class Match(val text: String, val at: IntRange, val query: String)
+
+/** [found] is set in the results of a search that found it in what was written, not in the name. */
+class PastChat(val project: String, val id: String, val title: String, val time: Long, val found: Match? = null)
 
 /** All conversations that are open. Lives with the app, so Claude keeps working when the screen is left. */
 class Chats(
@@ -353,12 +386,28 @@ class Chats(
      */
     fun quick(): Chat {
         _open.value.values.firstOrNull { isQuick(it.project) && it.state.value.items.isEmpty() && !it.file.isFile }?.let { return it }
-        val id = UUID.randomUUID().toString()
-        val chat = put(Chat(QUICK + id.take(8), id, this))
+        val chat = put(unsent() ?: UUID.randomUUID().toString().let { Chat(QUICK + it.take(8), it, this) })
         File(linux.projects, chat.project).mkdirs()
         if (!tidied) { tidied = true; scope.launch(Dispatchers.IO) { runCatching { tidy() } } }
         return chat
     }
+
+    /** The new chat somebody was writing in when the app was closed. */
+    private fun unsent(): Chat? {
+        val (project, id) = settings.unsent.split('/').takeIf { it.size == 2 } ?: return null
+        val folder = linux.chatFolder(project)
+        return if (isQuick(project) && File(folder, id + Drafts.FOLDER).isDirectory && !File(folder, "$id.jsonl").isFile) Chat(project, id, this) else null
+    }
+
+    /** Remembers which new chat has a draft: until something is sent, no list has it. */
+    internal fun kept(chat: Chat, some: Boolean) {
+        if (!isQuick(chat.project)) return
+        val name = "${chat.project}/${chat.id}"
+        if (some && !chat.file.isFile) settings.unsent = name else if (settings.unsent == name) settings.unsent = ""
+    }
+
+    /** Ids of chats that were deleted: what was typed in them must not come back. */
+    internal val deleted: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Runs a scheduled request in a chat of its own. */
     fun scheduled(name: String, prompt: String, mode: String): Chat {
@@ -377,11 +426,14 @@ class Chats(
         return if (File(linux.chatFolder(project), "$id.jsonl").isFile) past(project, id) else null
     }
 
+    /** Whether [find] would give a chat. Reads the disk. */
+    fun isThere(project: String, id: String) = _open.value[project]?.id == id || Regex("[0-9A-Za-z-]+").matches(id) && File(linux.chatFolder(project), "$id.jsonl").isFile
+
     private var tidied = false
 
     /** Removes the empty folders of chats that were opened but never written in. A folder with files in it stays. */
     private fun tidy() = linux.projects.listFiles().orEmpty().filter { isQuick(it.name) }.forEach {
-        if (it.name !in _open.value && chatFiles(it.name).isEmpty()) it.delete()
+        if (it.name !in _open.value && chatFiles(it.name).isEmpty() && !settings.unsent.startsWith(it.name + "/")) it.delete()
     }
 
     private fun put(chat: Chat): Chat {
@@ -484,9 +536,9 @@ class Chats(
         .mapNotNull { (project, f, time) -> titleOf(f)?.let { PastChat(project, f.name.removeSuffix(".jsonl"), renamed(f) ?: it, time) } }.take(limit).toList().also { keepTitles() }
 
     /** Chats among [from] with [query] in their name or in what was written. Reads files: not for the main thread. */
-    fun search(from: List<PastChat>, query: String): List<PastChat> = from.filter { p ->
-        p.title.contains(query, ignoreCase = true) || !isQuick(p.project) && p.project.contains(query, ignoreCase = true) ||
-            query.length > 2 && runCatching { mentions(File(linux.chatFolder(p.project), "${p.id}.jsonl"), query) }.getOrDefault(false)
+    fun search(from: List<PastChat>, query: String): List<PastChat> = from.mapNotNull { p ->
+        if (p.title.contains(query, ignoreCase = true) || !isQuick(p.project) && p.project.contains(query, ignoreCase = true)) return@mapNotNull p
+        if (query.length < 3) null else runCatching { mention(File(linux.chatFolder(p.project), "${p.id}.jsonl"), query) }.getOrNull()?.let { PastChat(p.project, p.id, p.title, p.time, it) }
     }
 
     private val titles by lazy {
@@ -539,6 +591,7 @@ class Chats(
     private fun renamed(chat: File) = runCatching { nameFile(chat).takeIf { it.isFile }?.readText()?.trim() }.getOrNull()?.ifEmpty { null }
 
     fun delete(project: String, id: String) {
+        deleted += id
         close(project, id)
         _all.update { l -> l?.filterNot { it.id == id } }
         if (id in settings.pinned.value) settings.setPinned(settings.pinned.value - id)
@@ -548,6 +601,7 @@ class Chats(
         File(dir, "$id.title").delete()
         File(dir, "$id.moved").delete()
         File(dir, id + Saved.SHORT).delete()
+        linux.delete(File(dir, id + Drafts.FOLDER))
         File(dir, id).takeIf { it.isDirectory }?.let(linux::delete)
     }
 
@@ -570,19 +624,33 @@ class Chats(
                 before.items.any { it.key == t.key && it is ToolItem && it.result == null }
         }
 
-        /** Whether [query] is in something the person or Claude wrote, not only in a file or a command. */
-        fun mentions(f: File, query: String): Boolean = f.useLines { lines ->
-            lines.any { l ->
-                if (!l.contains(query, ignoreCase = true)) return@any false
-                val m = runCatching { JSONObject(l) }.getOrNull() ?: return@any false
-                when {
-                    m.optBoolean("isMeta") || m.optBoolean("isSidechain") -> false
-                    m.str("type") == "user" -> ChatLog.typed(m)?.first?.contains(query, ignoreCase = true) == true
-                    m.str("type") == "assistant" -> m.optJSONObject("message")?.optJSONArray("content")?.objects().orEmpty()
-                        .any { it.str("type") == "text" && it.str("text").contains(query, ignoreCase = true) }
-                    else -> false
+        /** The first place where [query] is in something the person or Claude wrote, not only in a file or a command. */
+        fun mention(f: File, query: String): Match? = f.useLines { lines ->
+            lines.firstNotNullOfOrNull { l ->
+                if (!l.contains(query, ignoreCase = true)) return@firstNotNullOfOrNull null
+                val m = runCatching { JSONObject(l) }.getOrNull() ?: return@firstNotNullOfOrNull null
+                val said = when {
+                    ChatLog.HIDDEN.any(m::optBoolean) -> emptyList()
+                    m.str("type") == "user" -> listOfNotNull(ChatLog.typed(m)?.first)
+                    m.str("type") == "assistant" -> m.optJSONObject("message")?.optJSONArray("content")?.objects().orEmpty().filter { it.str("type") == "text" }.map { it.str("text") }
+                    else -> emptyList()
                 }
+                said.firstOrNull { it.contains(query, ignoreCase = true) }?.let { around(it, query) }
             }
+        }
+
+        /** The words of [text] around [query], on one line and without the signs for bold and the like. */
+        private fun around(text: String, query: String): Match {
+            val at = text.indexOf(query, ignoreCase = true)
+            var from = maxOf(0, at - 30)
+            if (from > 0) text.indexOfAny(charArrayOf(' ', '\n'), from).let { if (it in from until at) from = it + 1 }
+            val piece = text.substring(from, minOf(text.length, at + query.length + 90))
+            fun plain(s: String) = s.replace(Regex("[*#`|]+"), "").replace(Regex("\\s+"), " ").trim()
+            // Someone who looks for such a sign wants to see it.
+            val clean = plain(piece).takeIf { it.contains(query, ignoreCase = true) } ?: piece.replace(Regex("\\s"), " ")
+            val shown = if (from > 0) "\u2026$clean" else clean
+            val i = shown.indexOf(query, ignoreCase = true)
+            return Match(shown, if (i < 0) IntRange.EMPTY else i until i + query.length, query)
         }
         private val QUICK_NAME = Regex("chat-[0-9a-f]{8}")
 

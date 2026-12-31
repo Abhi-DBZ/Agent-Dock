@@ -35,7 +35,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,7 +109,7 @@ private fun ChangeRow(c: FileChange) {
                 val about = listOf(folder, if (c.whole) "written as a whole" else "").filter { it.isNotEmpty() }.joinToString(", ")
                 if (about.isNotEmpty()) Text(about, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (c.added > 0) Text("+${c.added}", style = MaterialTheme.typography.labelLarge, color = Color(0xFF2E9E5B))
+            if (c.added > 0) Text("+${c.added}", style = MaterialTheme.typography.labelLarge, color = cs.added)
             if (c.removed > 0) Text("-${c.removed}", style = MaterialTheme.typography.labelLarge, color = cs.error)
             Icon(if (open) Lucide.ExpandLess else Lucide.ExpandMore, null, tint = cs.outline)
         }

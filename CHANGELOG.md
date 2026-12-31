@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.21
+
+**Asking for permission**
+
+- A command that deletes files, throws away changes, overwrites something online or runs something from the internet has a clear warning, and the dangerous words in it are marked. It has no "Always allow"
+- "Always allow" says exactly what it covers. Settings > Claude > Always allowed lists everything you allowed this way, and you can take it back
+- Say what to do instead: write what you want along with your no
+
+**Fixed**
+
+- Claude's questions come one at a time, and Skip and Send answer stay in full size when the keyboard is open. You can go back, or skip just one
+- Stop stays there while you type the next message
+- What you typed is kept when Android closes the app, with its pictures and files
+- Very long work no longer stalls after 6 hours because the phone falls asleep
+- Deleting a task asks first, and a saved prompt you delete can be brought back with Undo
+
+**Easier to use**
+
+- Tasks show when they run next, how the last run went and which were missed. Open the chat, or run a missed one now
+- A search shows the line it found, and opens the chat right there
+- The Files list shows whole file names, with the name of the chat below
+- Chats show the name of the model and when an answer was written. The newest answer has Try again. In a project, Past chats is in the menu, so there is more room for the title
+- Highlighted words have rounded boxes, and the green of added lines is easier to read on light themes
+- Setting up shows its three steps, and the lock screen says what it is
+
 ## v0.20.1
 
 - Menus and pop-ups are darker, in the same grey as the message box, so they fit the pitch black theme. The thin edge stays

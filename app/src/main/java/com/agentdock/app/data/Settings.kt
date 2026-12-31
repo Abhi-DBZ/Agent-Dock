@@ -107,6 +107,11 @@ class Settings(context: Context) {
     val prompts: StateFlow<List<String>> = _prompts
     fun setPrompts(v: List<String>) { _prompts.value = v; prefs.edit().putString("prompts", JSONArray(v).toString()).apply() }
 
+    /** The new chat that has something typed in it but nothing sent yet, as "project/id". */
+    var unsent: String
+        get() = prefs.getString("unsent", null).orEmpty()
+        set(v) = prefs.edit().putString("unsent", v).apply()
+
     /** The names of saved chats, as [com.agentdock.app.chat.Chats] left them. */
     var titles: String
         get() = prefs.getString("titles", null) ?: "{}"

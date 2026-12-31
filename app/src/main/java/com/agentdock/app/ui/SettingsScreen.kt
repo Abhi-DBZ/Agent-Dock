@@ -71,9 +71,15 @@ private val LANGUAGES = listOf("", "en-US", "en-GB", "en-IN", "hi-IN", "bn-IN", 
     "fr-FR", "id-ID", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR", "ru-RU", "tr-TR", "uk-UA", "vi-VN", "zh-CN")
 private fun languageName(tag: String) = if (tag.isEmpty()) "Same as the phone" else java.util.Locale.forLanguageTag(tag).displayName
 
-private fun isBatteryFree(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+internal fun isBatteryFree(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
 
+/** Android's question whether the app may work in the background, or its page to change that when it is [free] already. */
 @SuppressLint("BatteryLife")
+internal fun openBattery(ctx: Context, free: Boolean) {
+    val android = if (free) AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS else AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+    runCatching { ctx.startActivity(Intent(android, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
@@ -147,6 +153,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             CLAUDE -> {
                 item(Lucide.Login, "Sign in or switch account", "The Claude account this app uses", find = "login log out") { s.setLimits(emptyList()); onOpen(app.sessions.login()) } // Maybe another account, with limits of its own.
                 item(Lucide.Schedule, "Scheduled tasks", "Claude works at the times you set") { app.page = AgentApp.Page.Tasks }
+                item(Lucide.Shield, "Always allowed", "What Claude may do without asking", find = "permission rules commands") { app.page = AgentApp.Page.Allowed }
                 item(Lucide.SystemUpdate, "Update Claude Code", "Get its newest version") { onOpen(app.sessions.update()) }
             }
             VOICE -> {
@@ -178,10 +185,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             }
             BATTERY -> {
                 item(Lucide.BatteryChargingFull, "Battery use", if (batteryFree) null else "Tap to allow, or the phone may stop Claude in the background",
-                    value = if (batteryFree) "Unrestricted" else "Optimised", find = "background") {
-                    val android = if (batteryFree) AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS else AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                    runCatching { ctx.startActivity(Intent(android, Uri.parse("package:${ctx.packageName}"))) }
-                }
+                    value = if (batteryFree) "Unrestricted" else "Optimised", find = "background") { openBattery(ctx, batteryFree) }
                 toggle(Lucide.LightMode, "Keep screen on", "While a terminal is showing", keepOn) { s.setKeepOn(it) }
                 item(Lucide.ScreenRotation, "Screen direction", null, find = "rotate rotation landscape portrait orientation", value = when (direction) {
                     Settings.LANDSCAPE -> "Landscape"; Settings.TURNS -> "Turn with phone"; else -> "Portrait"

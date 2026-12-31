@@ -52,6 +52,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -124,6 +130,7 @@ private fun Show(screen: Showing) {
         })
         is Showing.Extra -> when (val p = screen.page) {
             AgentApp.Page.Tasks -> TasksScreen { app.page = null }
+            AgentApp.Page.Allowed -> AllowedScreen { app.page = null }
             is AgentApp.Page.GitHub -> GitHubScreen(p.project) { app.page = null }
             is AgentApp.Page.Web -> WebPage(p.dir, p.name) { app.page = null }
         }
@@ -159,6 +166,10 @@ fun LockScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
         BigIcon(Lucide.Lock)
         Spacer(Modifier.height(20.dp))
+        Text("AgentDock is locked", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text("Use your fingerprint or screen lock", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
         Button(onClick = onUnlock) { Text("Unlock") }
     }
 }
@@ -184,6 +195,17 @@ private fun SetupScreen(setup: Setup, onOpen: (Session) -> Unit) {
         Text("Claude Code on this phone", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
         val muted = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        val removing = setup is Setup.Working && setup.step == "Removing"
+        if (!removing) {
+            val at = if (setup is Setup.NeedsClaude) 1 else 0
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+                SetupStep(1, "Linux", if (at > 0) "Ready" else "About 30 MB", at)
+                SetupStep(2, "Claude Code", "About 350 MB, use Wi-Fi", at)
+                SetupStep(3, "Sign in", "With your own Claude account", at)
+            }
+            Spacer(Modifier.height(20.dp))
+        }
         when (setup) {
             is Setup.Working -> {
                 Text(setup.step, style = muted)
@@ -192,9 +214,9 @@ private fun SetupScreen(setup: Setup, onOpen: (Session) -> Unit) {
                 if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({ p }, Modifier.fillMaxWidth())
             }
             is Setup.NeedsClaude -> {
-                Text("Linux is ready. Next, install the tools and Claude Code. You can watch it work; if it stops, just start it again.", style = muted)
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = { onOpen(app.sessions.setup()) }) { Text("Install Claude Code") }
+                Button(onClick = { onOpen(app.sessions.setup()) }, Modifier.widthIn(max = 420.dp).fillMaxWidth()) { Text("Install Claude Code") }
+                Spacer(Modifier.height(12.dp))
+                Text("You can watch it work. If it stops, just start it again.", style = muted)
             }
             else -> {
                 Text(
@@ -211,8 +233,28 @@ private fun SetupScreen(setup: Setup, onOpen: (Session) -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(24.dp))
-                Button(onClick = { app.linux.install() }) { Text(if (setup is Setup.Failed) "Try again" else "Set up") }
+                Button(onClick = { app.linux.install() }, Modifier.widthIn(max = 420.dp).fillMaxWidth()) { Text(if (setup is Setup.Failed) "Try again" else "Set up") }
             }
+        }
+    }
+}
+
+/** One of the three steps, [n] counted from 1. [at] is how many are done: the next one stands out. */
+@Composable
+private fun SetupStep(n: Int, title: String, hint: String, at: Int) {
+    val cs = MaterialTheme.colorScheme
+    val done = n <= at
+    val now = n == at + 1
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (now) cs.surfaceContainerHigh else Color.Transparent).semantics(mergeDescendants = true) { stateDescription = if (done) "Done" else if (now) "Next" else "Later" }
+        .padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        val ring = if (now) Modifier.background(cs.primary, CircleShape) else Modifier.border(1.5.dp, if (done) cs.primary else cs.outline, CircleShape)
+        Box(Modifier.size(30.dp).then(ring), Alignment.Center) {
+            if (done) Icon(Lucide.Check, null, Modifier.size(16.dp), tint = cs.primary)
+            else Text("$n", style = MaterialTheme.typography.labelLarge, color = if (now) cs.onPrimary else cs.onSurfaceVariant)
+        }
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (done || now) cs.onSurface else cs.onSurfaceVariant)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
 }

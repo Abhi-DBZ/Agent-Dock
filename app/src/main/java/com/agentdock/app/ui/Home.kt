@@ -136,7 +136,11 @@ fun HomeMenu(
                     items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
                         Box(Modifier.animateItem().clip(RoundedCornerShape(18.dp)).background(if (current) cs.primaryContainer.copy(alpha = 0.6f) else Color.Transparent).padding(start = 6.dp)) {
-                            ChatRow(p, current, acting, dots = true) { if (current) close() else onSwitch(app.chats.past(p.project, p.id)) }
+                            ChatRow(p, current, acting, dots = true) {
+                                val to = if (current) chat else app.chats.past(p.project, p.id)
+                                to.look.value = p.found?.query
+                                if (current) close() else onSwitch(to)
+                            }
                         }
                     }
                 }

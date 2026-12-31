@@ -9,6 +9,7 @@ import com.agentdock.app.chat.Chat
 import com.agentdock.app.chat.Chats
 import com.agentdock.app.data.Backup
 import com.agentdock.app.data.GitHub
+import com.agentdock.app.data.LastRun
 import com.agentdock.app.data.Schedules
 import com.agentdock.app.data.Settings
 import com.agentdock.app.data.Task
@@ -47,7 +48,7 @@ class AgentApp : Application() {
         Chats(linux, settings, scope,
             onWaiting = { chat, finished -> if (!visible) Notices.attention(this, chat, finished) },
             onBusy = { scope.launch { keepAlive(); updateIfDone(); ChatsWidget.refresh(this@AgentApp); Shortcuts.refresh(this@AgentApp) } },
-            onScreen = { chat }, onAnswered = { Notices.clear(this, it.id) }, onPushed = { c -> watchBuild { github.repos(c.project) } }, access = { github.access() })
+            onScreen = { chat }, onAnswered = { Notices.clear(this, it.id); scope.launch { keepAlive() } }, onPushed = { c -> watchBuild { github.repos(c.project) } }, access = { github.access() })
     }
 
     val schedules by lazy { Schedules(this) }
@@ -86,11 +87,18 @@ class AgentApp : Application() {
         }
     }
 
-    fun runTask(t: Task) {
-        if (linux.setup.value !is Setup.Ready) return
-        chats.scheduled(t.name, t.prompt, t.mode)
+    fun runTask(t: Task): Chat? {
+        val now = System.currentTimeMillis()
+        if (linux.setup.value !is Setup.Ready) { schedules.ran(t.id, LastRun(now, missed = true)); return null }
+        val chat = chats.scheduled(t.name, t.prompt, t.mode)
+        schedules.ran(t.id, LastRun(now, missed = false, chat.project, chat.id))
         keepAlive() // At once: the alarm only allows starting this for a moment.
+        return chat
     }
+
+    /** Whether the phone has to stay awake for something. A chat that waits for the person doesn't need that, nor does an open terminal. */
+    fun needsPower() = chats.open.value.values.any { c -> c.state.value.let { it.busy && it.asks.isEmpty() } } || watching.value > 0 ||
+        linux.setup.value is Setup.Working || backup.state.value is Backup.State.Working
 
     /** Something another app shared, waiting for the message box of a new chat. */
     class Shared(val text: String, val files: List<Uri>)
@@ -107,6 +115,8 @@ class AgentApp : Application() {
     /** Pages that open over a chat or the settings. */
     sealed interface Page {
         data object Tasks : Page
+        /** What Claude may do without asking. */
+        data object Allowed : Page
         class GitHub(val project: String) : Page
         class Web(val dir: File, val name: String) : Page
     }

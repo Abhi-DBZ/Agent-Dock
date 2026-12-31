@@ -37,6 +37,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -122,6 +123,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -205,6 +214,10 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     /** What is looked for in this chat; null when the search is closed. */
     var find by remember { mutableStateOf<String?>(null) }
     var at by remember { mutableStateOf(0) }
+    /** The person came from a search: once all messages are there, the one it showed is brought up. */
+    var landing by remember { mutableStateOf(false) }
+    val look by chat.look.collectAsState()
+    LaunchedEffect(look) { look?.let { find = it; at = 0; landing = true; chat.look.value = null } }
     val hits = remember(state.items, find) { find?.takeIf { it.isNotBlank() }?.let { q -> state.items.filter { written(it)?.contains(q, ignoreCase = true) == true }.map { it.key }.asReversed() }.orEmpty() }
     var sheet by remember { mutableStateOf("") }
     // Starts with what is known already, and is looked up again below.
@@ -220,8 +233,19 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     // The list is drawn from the bottom up, so index 0 is the newest message.
     val newest = state.items.size
     LaunchedEffect(newest) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
+    /** Sends a message once more as it was, with its pictures. */
+    fun sendAgain(m: UserItem) {
+        scope.launch(Dispatchers.Main) {
+            val photos = withContext(Dispatchers.IO) { m.pictures.mapNotNull { runCatching { File(it).readBytes() }.getOrNull() } }
+            chat.send(m.text, photos)
+            list.scrollToItem(0)
+        }
+    }
+
     /** Files Claude changed for the newest message, once it is done. */
     val turn = remember(state.items, state.busy) { if (state.busy) emptyList() else Words.changes(state.items.filterNot { it is UserItem && it.queued }.takeLastWhile { it !is UserItem }) }
+    // The search shows the first place in a chat, and the hits begin with the newest.
+    LaunchedEffect(landing, hits, state.loading, state.older) { if (landing && !state.loading && !state.older && hits.isNotEmpty()) { at = hits.lastIndex; landing = false } }
     LaunchedEffect(hits, at) {
         val i = Steps.places(state.items).asReversed().indexOfFirst { it.key == hits.getOrNull(at) }
         if (i >= 0) list.scrollToItem(i + if (state.busy && state.asks.isEmpty() || turn.isNotEmpty()) 1 else 0)
@@ -240,11 +264,13 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
         find?.let { q ->
             BackHandler { find = null }
-            FindBar(q, at, hits.size, onChange = { find = it; at = 0 }, onMove = { at = (at + it).mod(maxOf(1, hits.size)) }, onClose = { find = null })
+            FindBar(q, at, hits.size, onChange = { find = it; at = 0; landing = false }, onMove = { at = (at + it).mod(maxOf(1, hits.size)) }, onClose = { find = null })
         } ?: ChatTop(name, if (quick || !named) null else chat.project, state, onRename = if (named) ({ sheet = "rename" }) else null, onBack, onMenu = onMenu?.let { { search = null; it() } }, search = search.takeIf { start }, onSearch = if (start) ({ search = it }) else null, onNew = { if (quick) onSwitch(app.chats.quick()) else onSwitch(app.chats.fresh(chat.project)) }, onPast = { sheet = "past" },
             onTerminal = { onTerminal(app.sessions.shell(chat.project)) }, onFind = if (named) ({ find = ""; at = 0 }) else null,
             onFiles = { sheet = "files" }, onGitHub = { app.page = AgentApp.Page.GitHub(chat.project) },
             onChanges = { sheet = "changes" }, onSave = if (named && !state.older) ({ sheet = "save" }) else null, onMove = if (named && Chats.isQuick(chat.project)) ({ sheet = "move" }) else null, onClean = { sheet = "clean" })
+        // The message box is measured first, so a request above it can never squeeze it: only what is in the request scrolls.
+        Column(Modifier.weight(1f).fillMaxWidth()) {
         CompositionLocalProvider(LocalFile provides files, LocalPictures provides { picturesOf(chat.state.value.items, looked, files) }, LocalOpen provides openIt, LocalLooked provides looked) { Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.loading) Waiting() else if (state.items.isEmpty()) Welcome(chat, saved.sortedByDescending { it.id in pinned }.take(10), search, onSwitch, onChanged = { reload++ })
             else ChatText { LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 16.dp), reverseLayout = true) {
@@ -257,7 +283,8 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                         // Steps fold away, but not the pictures and files that came of them.
                         Column {
                             if (place.isGroup) StepGroup(place, place.key == current)
-                            else Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers)
+                            else Message(item, onSignIn = { app.settings.setLimits(emptyList()); onTerminal(app.sessions.login()) }, onActions = { held = item }, chat, answer = item.key in answers,
+                                onAgain = if (state.busy || item !== state.items.last()) null else state.items.lastOrNull { it is UserItem && !it.queued }?.let { u -> { sendAgain(u as UserItem) } })
                             place.items.flatMap { looked[it.key].orEmpty() }.distinct().takeIf { it.isNotEmpty() }?.let { Looked(it) }
                             place.items.mapNotNull { made[it.key] }.forEach { path -> remember(path) { files(path) }?.let { FileCard(it, Modifier.padding(vertical = 4.dp)) } }
                         }
@@ -273,10 +300,15 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             }
         } }
         if (!talking) state.asks.firstOrNull()?.let { key(it.id) { Appear(grow = true) { ChatText { AskCard(it, chat) } } } }
-        Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop, insert, onInserted = { insert = null }, onPrompts = { sheet = "prompts" }, onTalk = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { text, photos ->
+        }
+        // While a question waits, its own field is the only one. The message box keeps what is in it.
+        val aside = !talking && state.asks.firstOrNull()?.isQuestion == true
+        val focus = LocalFocusManager.current
+        LaunchedEffect(aside) { if (aside) focus.clearFocus() }
+        Box(if (aside) Modifier.layout { m, c -> m.measure(c); layout(0, 0) {} } else Modifier) { Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop, insert, onInserted = { insert = null }, onPrompts = { sheet = "prompts" }, onTalk = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { text, photos ->
             chat.send(text, photos.map { it.jpeg })
             scope.launch { list.scrollToItem(0) }
-        }
+        } }
     }
 
     if (talking) VoicePage(chat, name) { talking = false }
@@ -377,7 +409,6 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
             }
         }
         if (onSearch == null) IconButton(onClick = onNew) { Icon(Lucide.AddComment, "New chat") }
-        if (onMenu == null) IconButton(onClick = onPast) { Icon(Lucide.History, "Past chats") }
         if (search == null) Box {
             IconButton(onClick = { menu = true }) { Icon(Lucide.MoreVert, "More") }
             Menu(menu, { menu = false }) {
@@ -398,7 +429,8 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
                 }
                 if (onRename != null) row(Lucide.Edit, "Rename") { onRename() }
                 if (onFind != null) row(Lucide.Search, "Find in chat") { onFind() }
-                if (onRename != null || onFind != null) line()
+                if (onMenu == null) row(Lucide.History, "Past chats") { onPast() }
+                if (onRename != null || onFind != null || onMenu == null) line()
                 row(Lucide.Description, "Files") { onFiles() }
                 if (onSearch == null) row(Lucide.Difference, "What changed") { onChanges() }
                 if (onSave != null) row(Lucide.SaveAlt, "Save or share") { onSave() }
@@ -440,7 +472,7 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, query: String?, onSwitch:
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow).padding(horizontal = 10.dp, vertical = 4.dp)) {
                 listed.forEachIndexed { n, p ->
                     if (n > 0) HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ChatRow(p, current = false, acting, dots = false, showProject = quick) { onSwitch(app.chats.past(p.project, p.id)) }
+                    ChatRow(p, current = false, acting, dots = false, showProject = quick) { onSwitch(app.chats.past(p.project, p.id).also { it.look.value = p.found?.query }) }
                 }
             }
         } }
@@ -477,7 +509,7 @@ private fun finalTexts(items: List<Item>, busy: Boolean): Set<String> {
 
 /** Holding text selects it. Tapping one's own message opens what can be done with it; [answer] has buttons for that below. */
 @Composable
-private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, chat: Chat, answer: Boolean) {
+private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, chat: Chat, answer: Boolean, onAgain: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
     when (item) {
         is UserItem -> Column(Modifier.fillMaxWidth().padding(start = 48.dp, top = 14.dp, bottom = 10.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
@@ -509,7 +541,7 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
         }
         is TextItem -> Column(Modifier.fillMaxWidth()) {
             MarkdownView(item.text, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = if (answer) 0.dp else 8.dp), card = if (!answer) null else remember(chat) { { f: File -> Chats.isQuick(chat.project) || !FileNames.isCode(f.name) } })
-            if (answer) AnswerButtons(item.text)
+            if (answer) AnswerButtons(item.text, item.time, onAgain)
         }
         is ThoughtItem -> Thought(item)
         is ToolItem -> Step(item)
@@ -522,17 +554,20 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
     }
 }
 
-/** Copies or shares a whole answer. */
+/** Copies or shares a whole answer, and says when it was given. [onAgain] is set for the newest one. */
 @Composable
-private fun AnswerButtons(text: String) {
+private fun AnswerButtons(text: String, time: Long, onAgain: (() -> Unit)?) {
     val ctx = LocalContext.current
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     // The first sign lines up with the text above it.
-    Row(Modifier.offset(x = (-11).dp)) {
+    Row(Modifier.offset(x = (-11).dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { ctx.copy(text); copied = true }, Modifier.size(40.dp)) { Icon(if (copied) Lucide.Check else Lucide.ContentCopy, if (copied) "Copied" else "Copy answer", Modifier.size(18.dp), tint = tint) }
         IconButton(onClick = { ctx.shareText(text) }, Modifier.size(40.dp)) { Icon(Lucide.Share, "Share answer", Modifier.size(18.dp), tint = tint) }
+        if (onAgain != null) IconButton(onClick = onAgain, Modifier.size(40.dp)) { Icon(Lucide.Refresh, "Try again", Modifier.size(18.dp), tint = tint) }
+        if (time > 0) Text(remember(time) { if (DateUtils.isToday(time)) clock(ctx, time) else DateUtils.formatDateTime(ctx, time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL) },
+            Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }
 
@@ -687,47 +722,101 @@ private fun Working(state: ChatState, grouped: Boolean) {
 
 // ---- Claude asks --------------------------------------------------------------------------------------
 
+/** What Claude wants to do, and the answers to it. Only its middle scrolls: the buttons are always whole, however little room a keyboard leaves. */
 @Composable
 internal fun AskCard(ask: Ask, chat: Chat) {
     val cs = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(24.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
         Column(Modifier.padding(16.dp)) {
+            if (ask.isQuestion) { Questions(ask, chat); return@Column }
+            val risks = remember(ask) { Words.risks(ask) }
+            val always = remember(ask) { if (ask.isPlan) null else Words.always(ask, Chats.isQuick(chat.project)) }
             Text(Words.ask(ask), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(10.dp))
-            if (ask.isQuestion) { Questions(ask, chat); return@Column }
-            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 if (ask.isPlan) MarkdownView(ask.input.optString("plan"))
                 ask.input.optString("description").takeIf { it.isNotBlank() && ask.tool == "Bash" }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
-                Words.detail(ask.tool, ask.input).takeIf { it.isNotBlank() }?.let {
-                    Text(it.take(3000), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                Words.detail(ask.tool, ask.input).takeIf { it.isNotBlank() }?.let { all ->
+                    val shown = all.take(3000)
+                    Text(buildAnnotatedString {
+                        append(shown)
+                        for (p in risks.flatMap { it.parts }) if (p.last < shown.length) addStyle(SpanStyle(color = cs.error, background = cs.error.copy(alpha = 0.18f), fontWeight = FontWeight.SemiBold), p.first, p.last + 1)
+                    }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHighest).padding(12.dp))
                 }
                 val diff = remember(ask) { Words.diff(ask.tool, ask.input) }
                 if (diff.isNotEmpty()) DiffView(diff)
             }
+            risks.forEach { r ->
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(10.dp)) {
+                    Icon(Lucide.Warning, null, Modifier.size(20.dp), tint = cs.error)
+                    Column {
+                        Text(r.title, style = MaterialTheme.typography.labelLarge, color = cs.error)
+                        if (r.about.isNotEmpty()) Text(r.about, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             Spacer(Modifier.height(14.dp))
+            var telling by remember(ask) { mutableStateOf(false) }
+            val instead = remember(ask) { TextFieldState() }
+            if (telling) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(instead, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(if (ask.isPlan) "What should be different?" else "What should Claude do instead?") }, shape = RoundedCornerShape(14.dp),
+                    lineLimits = TextFieldLineLimits.MultiLine(1, 3), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { telling = false }, Modifier.weight(1f)) { Text("Back", maxLines = 1) }
+                    Button(onClick = { chat.deny(ask, instead.text.toString()) }, Modifier.weight(1f), enabled = instead.text.isNotBlank()) { Text("Send", maxLines = 1) }
+                }
+                return@Column
+            }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { chat.deny(ask) }, Modifier.weight(1f)) { Text(if (ask.isPlan) "Keep planning" else "Don't allow", maxLines = 1) }
-                Button(onClick = { chat.allow(ask) }, Modifier.weight(1f)) { Text(if (ask.isPlan) "Go ahead" else "Allow", maxLines = 1) }
+                Button(onClick = { chat.allow(ask) }, Modifier.weight(1f)) { Text(if (ask.isPlan) "Go ahead" else "Allow once", maxLines = 1) }
             }
-            if (!ask.isPlan) Words.always(ask)?.let { label ->
-                TextButton(onClick = { chat.allow(ask, always = true) }, Modifier.align(Alignment.CenterHorizontally)) { Text(label) }
+            if (always != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest).clickable(role = Role.Button) { chat.allow(ask, always = true) }
+                .padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Icon(Lucide.Repeat, null, Modifier.size(18.dp), tint = cs.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(always.title, style = MaterialTheme.typography.labelLarge)
+                    Column(Modifier.heightIn(max = 88.dp).verticalScroll(rememberScrollState())) { always.covers.forEach { Marked(it, MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) } }
+                }
             }
+            TextButton(onClick = { telling = true }, Modifier.align(Alignment.CenterHorizontally)) { Text(if (ask.isPlan) "Say what to change" else "Say what to do instead") }
         }
     }
 }
 
+/** What Claude Code gets for a question the person left out while answering others. */
+private const val SKIPPED = "(The user skipped this question)"
+
+/** Claude's questions, one after another. */
 @Composable
-private fun Questions(ask: Ask, chat: Chat) {
+private fun ColumnScope.Questions(ask: Ask, chat: Chat) {
+    val cs = MaterialTheme.colorScheme
     val questions = remember(ask) { ask.input.optJSONArray("questions")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty() }
     val picked = remember(ask) { mutableStateMapOf<String, List<String>>() }
     val typed = remember(ask) { mutableStateMapOf<String, String>() }
+    var n by remember(ask) { mutableIntStateOf(0) }
     fun answer(q: String) = typed[q]?.trim().orEmpty().ifEmpty { picked[q].orEmpty().joinToString(", ") }
-    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-        questions.forEach { q ->
-            val text = q.optString("question")
+    val q = questions.getOrNull(n)
+    val text = q?.optString("question").orEmpty()
+    val last = n >= questions.lastIndex
+    fun next() {
+        if (!last) { n++; return }
+        val all = questions.associate { it.optString("question").let { t -> t to answer(t) } }
+        if (all.values.all { it.isEmpty() }) chat.deny(ask) else chat.answer(ask, all.mapValues { it.value.ifEmpty { SKIPPED } })
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = if (questions.size > 1) 40.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (n > 0) IconButton(onClick = { n-- }, Modifier.offset(x = (-8).dp).size(40.dp)) { Icon(Lucide.ArrowBack, "Earlier question", Modifier.size(20.dp)) }
+        Text(Words.ask(ask), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (questions.size > 1) Text("${n + 1} of ${questions.size}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+    }
+    Spacer(Modifier.height(6.dp))
+    if (q != null) key(n) {
+        Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
             val multi = q.optBoolean("multiSelect")
-            Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
+            Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
             val options = q.optJSONArray("options")
             for (i in 0 until (options?.length() ?: 0)) {
                 val o = options?.optJSONObject(i) ?: continue
@@ -739,25 +828,24 @@ private fun Questions(ask: Ask, chat: Chat) {
                     picked[text] = if (!multi) listOf(label) else if (on) now - label else now + label
                 }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .background(if (on) cs.secondaryContainer else cs.surfaceContainerHighest)
                     .clickable(onClick = toggle).padding(end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (multi) Checkbox(on, { toggle() }) else RadioButton(on, toggle)
                     Column(Modifier.padding(vertical = 4.dp)) {
                         Text(label, style = MaterialTheme.typography.bodyMedium)
                         o.optString("description").takeIf { it.isNotBlank() }?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                     }
                 }
             }
-            OutlinedTextField(typed[text].orEmpty(), { typed[text] = it; if (it.isNotBlank()) picked.remove(text) }, Modifier.fillMaxWidth(),
-                placeholder = { Text("Or type your own answer") }, shape = RoundedCornerShape(14.dp))
         }
+        OutlinedTextField(typed[text].orEmpty(), { typed[text] = it; if (it.isNotBlank()) picked.remove(text) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+            placeholder = { Text("Or type your own answer") }, shape = RoundedCornerShape(14.dp), maxLines = 3)
     }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = { chat.deny(ask) }, Modifier.weight(1f)) { Text("Skip") }
-        Button(onClick = { chat.answer(ask, questions.associate { it.optString("question") to answer(it.optString("question")) }) }, Modifier.weight(1f),
-            enabled = questions.all { answer(it.optString("question")).isNotEmpty() }) { Text("Send answer") }
+        FilledTonalButton(onClick = { typed.remove(text); picked.remove(text); next() }, Modifier.weight(1f)) { Text("Skip") }
+        Button(onClick = { next() }, Modifier.weight(1f), enabled = answer(text).isNotEmpty()) { Text(if (last) "Send answer" else "Next") }
     }
 }
 
@@ -766,7 +854,7 @@ private fun Questions(ask: Ask, chat: Chat) {
 @Composable
 private fun FindBar(query: String, at: Int, count: Int, onChange: (String) -> Unit, onMove: (Int) -> Unit, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(query, onChange, Modifier.weight(1f).focusRequester(focus), placeholder = { Text("Find in chat") }, singleLine = true, shape = CircleShape,
             trailingIcon = { if (query.isNotBlank()) Text(if (count == 0) "None" else "${at + 1}/$count", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 12.dp)) })
@@ -806,19 +894,25 @@ private fun PromptsSheet(draft: String, onDismiss: () -> Unit, onPick: (String) 
     val s = LocalContext.current.app.settings
     val prompts by s.prompts.collectAsState()
     val cs = MaterialTheme.colorScheme
+    /** The one just deleted, and where it was. */
+    var gone by remember { mutableStateOf<Pair<String, Int>?>(null) }
     Sheet(onDismiss) {
         Text("Saved prompts", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        LazyColumn {
+        LazyColumn(Modifier.weight(1f, fill = false)) {
             if (draft.isNotBlank() && draft.trim() !in prompts) item { TextButton(onClick = { s.setPrompts(listOf(draft.trim()) + prompts) }, Modifier.padding(horizontal = 12.dp)) { Text("Save what you typed") } }
             if (prompts.isEmpty()) item { Text("Type a request you use often, then open this again to save it.", color = cs.onSurfaceVariant, modifier = Modifier.padding(24.dp)) }
             items(prompts, key = { it }) { p ->
                 Row(Modifier.fillMaxWidth().clickable { onPick(p) }.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(p, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { s.setPrompts(prompts - p) }) { Icon(Lucide.Delete, "Delete prompt", tint = cs.onSurfaceVariant) }
+                    IconButton(onClick = { gone = p to prompts.indexOf(p); s.setPrompts(prompts - p) }) { Icon(Lucide.Delete, "Delete prompt", tint = cs.onSurfaceVariant) }
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            if (gone == null) item { Spacer(Modifier.height(24.dp)) }
         }
+        // About as high as the row that went, so nothing moves under the finger.
+        gone?.let { g -> Undo("Deleted", g, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onEnd = { gone = null }) {
+            s.setPrompts((prompts - g.first).toMutableList().apply { add(g.second.coerceIn(0, size), g.first) }); gone = null
+        } }
     }
 }
 
@@ -878,11 +972,20 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
     LaunchedEffect(photos) { chat.draftPhotos = photos }
     var files by remember { mutableStateOf(chat.draftFiles) }
     LaunchedEffect(files) { chat.draftFiles = files }
+    // Written down when the typing pauses, and when the chat is left, so Android closing the app loses nothing.
+    LaunchedEffect(text, photos, files) { delay(400); chat.keepDraftSoon() }
+    DisposableEffect(chat) { onDispose { chat.keepDraftSoon() } }
     LaunchedEffect(insert) { if (insert != null) { field.setTextAndPlaceCursorAtEnd(if (field.text.isBlank()) insert else "${field.text.trimEnd()}\n$insert"); onInserted() } }
     var adding by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     // How many batches are still being read; the message waits for them.
     var coming by remember { mutableStateOf(0) }
+    // Pictures from before the app was closed take a moment to be read.
+    LaunchedEffect(Unit) {
+        if (!chat.photosWait) return@LaunchedEffect
+        coming++
+        try { withContext(Dispatchers.IO) { chat.readPhotos() }; photos = (chat.draftPhotos + photos).distinct() } finally { coming-- }
+    }
     fun add(uris: List<Uri>) {
         scope.launch {
             var failed = 0
@@ -1024,7 +1127,9 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                             )
                         }
                     }
-                    IconButton(onClick = { speak() }) { Icon(Lucide.Mic, "Speak", tint = cs.onSurfaceVariant) }
+                    // While Claude works, Stop is always there. With something typed it takes the microphone's place.
+                    if (state.busy && ready) FilledTonalIconButton(onClick = onStop, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) { Icon(Lucide.Stop, "Stop") }
+                    else IconButton(onClick = { speak() }) { Icon(Lucide.Mic, "Speak", tint = cs.onSurfaceVariant) }
                     // With nothing to send it stops Claude, or starts a spoken conversation.
                     val idle = !ready && coming == 0
                     val stops = state.busy && !ready
@@ -1039,13 +1144,14 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                     }
                 }
                 Row(Modifier.padding(top = 6.dp).fillMaxWidth().height(40.dp).clip(CircleShape).background(cs.surfaceContainerHighest.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
-                    val model = state.models.firstOrNull { it.value == state.model }?.name ?: "Default"
+                    val conf = LocalConfiguration.current
+                    val room = conf.screenWidthDp / conf.fontScale >= 400
                     Setting(Lucide.Shield, Words.mode(state.mode), onMode)
                     VerticalDivider(Modifier.height(18.dp), color = cs.outlineVariant)
-                    Setting(Lucide.AutoAwesome, model.substringBefore(" ("), onModel)
+                    Setting(Lucide.AutoAwesome, Words.model(state), onModel)
                     if (efforts(state).isNotEmpty()) {
                         VerticalDivider(Modifier.height(18.dp), color = cs.outlineVariant)
-                        Setting(Lucide.Speed, if (state.effort == "default") "Effort" else Words.effort(state.effort), onEffort)
+                        Setting(Lucide.Speed, if (state.effort == "default") (if (room) "Default effort" else "Effort") else Words.effort(state.effort), onEffort)
                     }
                 }
             }
@@ -1125,7 +1231,11 @@ internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true,
         .padding(horizontal = 8.dp, vertical = if (dense) 3.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val time = if (System.currentTimeMillis() - p.time < DateUtils.MINUTE_IN_MILLIS) "Just now" else DateUtils.getRelativeTimeSpanString(p.time).toString()
+            p.found?.let { f ->
+                Text(buildAnnotatedString { append(f.text); if (!f.at.isEmpty()) addStyle(SpanStyle(color = cs.primary, fontWeight = FontWeight.SemiBold), f.at.first, f.at.last + 1) },
+                    Modifier.padding(vertical = 2.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            val time = ago(p.time)
             val status = when (doing) { Doing.WORKING -> "Working"; Doing.WAITING -> "Waiting for you"; Doing.DONE -> "Finished, $time"; null -> null }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (doing != null) Box(Modifier.padding(end = 6.dp).size(10.dp).background(Color(doing.colour), CircleShape))
