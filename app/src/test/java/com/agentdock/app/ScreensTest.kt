@@ -38,6 +38,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import com.agentdock.app.chat.Chats
+import kotlinx.coroutines.cancel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -119,7 +120,10 @@ class ScreensTest {
         override fun waitFor(): Int { done.await(); return 0 }
         override fun exitValue(): Int = if (done.count == 0L) 0 else throw IllegalThreadStateException()
         override fun destroy() = done.countDown()
+        /** Lets go of the app's threads that wait for it. All tests share them, and there are only 64. */
+        fun end() { destroy(); runCatching { toApp.close() } }
     }
+    private val fakes = java.util.concurrent.ConcurrentLinkedQueue<Fake>()
 
     private val app get() = RuntimeEnvironment.getApplication() as AgentApp
     private val rule = createAndroidComposeRule<MainActivity>()
@@ -138,8 +142,9 @@ class ScreensTest {
             app.linux.refresh()
             app.settings.setDynamicColor(false)
             val lines = javaClass.getResource("/exchange.jsonl")!!.readText().trim().lines()
-            app.linux.stand = { Fake(lines) }
+            app.linux.stand = { Fake(lines).also(fakes::add) }
         }
+        override fun after() { app.chats.scope.cancel(); fakes.forEach { it.end() } }
     }
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(phone).around(rule)
