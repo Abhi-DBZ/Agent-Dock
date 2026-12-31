@@ -22,10 +22,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -165,7 +161,7 @@ private fun BoxScope.Moving(player: Player, still: Still?) {
     if (!player.visible) still?.picture?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Fit) }
     if (player.broken) Text("This video can't be played here. Tap to open it in another app.", Modifier.align(Alignment.Center).padding(16.dp), color = Color.White, style = MaterialTheme.typography.bodySmall)
     else if (!player.playing) Box(Modifier.align(Alignment.Center).size(52.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), Alignment.Center) {
-        Icon(Icons.Outlined.PlayArrow, null, Modifier.size(30.dp), tint = Color.White)
+        Icon(Lucide.PlayArrow, null, Modifier.size(30.dp), tint = Color.White)
     }
 }
 
@@ -186,7 +182,7 @@ internal fun Video(file: File, about: String = "", modifier: Modifier = Modifier
             val length = maxOf(s.length, player.length)
             if (length > 0) Text(time(if (player.begun) player.at else length), Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
                 color = Color.White, style = MaterialTheme.typography.labelSmall)
-            IconButton(onClick = { player.pause(); large = true }, Modifier.align(Alignment.BottomEnd)) { Icon(Icons.Outlined.Fullscreen, "Full screen", tint = Color.White) }
+            IconButton(onClick = { player.pause(); large = true }, Modifier.align(Alignment.BottomEnd)) { Icon(Lucide.Fullscreen, "Full screen", tint = Color.White) }
         }
     }
     if (large) VideoView(file, player.at) { large = false }
@@ -206,7 +202,7 @@ internal fun VideoView(file: File, from: Int = 0, onClose: () -> Unit) = Dialog(
         }
         ViewerTop("", file, onClose)
         if (!player.broken) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = player::toggle) { Icon(if (player.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (player.playing) "Pause" else "Play", tint = Color.White) }
+            IconButton(onClick = player::toggle) { Icon(if (player.playing) Lucide.Pause else Lucide.PlayArrow, if (player.playing) "Pause" else "Play", tint = Color.White) }
             val length = maxOf(player.length, still?.length ?: 0, 1)
             Slider(player.at.toFloat().coerceIn(0f, length.toFloat()), { player.seek(it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..length.toFloat())
             Text("${time(player.at)} / ${time(length)}", Modifier.padding(end = 12.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)

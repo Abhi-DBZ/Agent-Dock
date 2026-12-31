@@ -20,10 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -77,10 +73,10 @@ fun TasksScreen(onBack: () -> Unit) {
     var editing by remember { mutableStateOf<Task?>(null) }
     val cs = MaterialTheme.colorScheme
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Scheduled tasks") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }) },
+        topBar = { TopAppBar(title = { Text("Scheduled tasks") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Lucide.ArrowBack, "Back") } }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { editing = Task(UUID.randomUUID().toString(), "", "", 9, 0, (1..7).toSet(), "auto") },
-                icon = { Icon(Icons.Outlined.Add, "New task") }, text = { Text("New task") })
+                icon = { Icon(Lucide.Add, "New task") }, text = { Text("New task") })
         },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,7 +107,7 @@ private fun TaskDialog(first: Task, known: Boolean, onDismiss: () -> Unit, onDel
     var t by remember { mutableStateOf(first) }
     val name = remember { TextFieldState(first.name) }
     val prompt = remember { TextFieldState(first.prompt) }
-    AlertDialog(
+    PopUp(
         onDismissRequest = onDismiss, title = { Text(if (known) "Change task" else "New task") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {

@@ -24,13 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -115,7 +108,7 @@ internal fun SaveButton(file: File, tint: Color = LocalContentColor.current) {
         }
     }) {
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        else Icon(if (done) Icons.Outlined.Check else Icons.Outlined.Download, if (done) "Saved in Downloads" else "Save to Downloads", tint = if (done) MaterialTheme.colorScheme.primary else tint)
+        else Icon(if (done) Lucide.Check else Lucide.Download, if (done) "Saved in Downloads" else "Save to Downloads", tint = if (done) MaterialTheme.colorScheme.primary else tint)
     }
 }
 
@@ -136,9 +129,9 @@ private fun Card(file: File, modifier: Modifier) = DisableSelection {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainerHigh).clickable(onClickLabel = "Open") { if (open != null) open(file) else scope.launch { ctx.share(file, open = true) } }
         .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer), Alignment.Center) {
-            if (isPicture(file)) Icon(Icons.Outlined.Image, null, Modifier.size(20.dp), tint = cs.onPrimaryContainer)
+            if (isPicture(file)) Icon(Lucide.Image, null, Modifier.size(20.dp), tint = cs.onPrimaryContainer)
             else if (kind.length in 1..4) Text(kind, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer, maxLines = 1)
-            else Icon(Icons.Outlined.Description, null, Modifier.size(20.dp), tint = cs.onPrimaryContainer)
+            else Icon(Lucide.Description, null, Modifier.size(20.dp), tint = cs.onPrimaryContainer)
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -146,7 +139,7 @@ private fun Card(file: File, modifier: Modifier) = DisableSelection {
             Text(if (there) "Saved in Downloads" else Formatter.formatShortFileSize(ctx, file.length()) + ", tap to open", style = MaterialTheme.typography.bodySmall, color = if (there) cs.primary else cs.onSurfaceVariant)
         }
         SaveButton(file, cs.onSurfaceVariant)
-        IconButton(onClick = { scope.launch { ctx.share(file) } }) { Icon(Icons.Outlined.Share, "Share ${file.name}", tint = cs.onSurfaceVariant) }
+        IconButton(onClick = { scope.launch { ctx.share(file) } }) { Icon(Lucide.Share, "Share ${file.name}", tint = cs.onSurfaceVariant) }
     }
 }
 
@@ -180,7 +173,7 @@ internal fun OpenFile(file: File, dir: File, among: List<File> = emptyList(), on
         if (t != null && file.extension.lowercase() !in OTHERS) text = t else { ctx.share(file, open = true); onClose() }
     }
     val t = text ?: return
-    AlertDialog(
+    PopUp(
         onDismissRequest = onClose,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

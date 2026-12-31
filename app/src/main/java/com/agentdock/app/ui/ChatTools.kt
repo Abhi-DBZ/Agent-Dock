@@ -17,10 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -116,7 +112,7 @@ private fun ChangeRow(c: FileChange) {
             }
             if (c.added > 0) Text("+${c.added}", style = MaterialTheme.typography.labelLarge, color = Color(0xFF2E9E5B))
             if (c.removed > 0) Text("-${c.removed}", style = MaterialTheme.typography.labelLarge, color = cs.error)
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = cs.outline)
+            Icon(if (open) Lucide.ExpandLess else Lucide.ExpandMore, null, tint = cs.outline)
         }
         if (open) {
             if (c.lines.isEmpty()) Text("Not a text file, or only its name or settings changed.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
@@ -143,7 +139,7 @@ internal fun MoveDialog(project: String, title: String, onDismiss: () -> Unit, o
     val fresh = Linux.projectName(field.text.toString())?.takeUnless(Chats::isQuick)
     val taken = fresh != null && fresh in projects.orEmpty()
     val target = pick ?: fresh?.takeUnless { taken }
-    AlertDialog(
+    PopUp(
         onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Move to a project") },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
@@ -202,7 +198,7 @@ internal fun SaveChatDialog(name: String, items: List<Item>, file: (String) -> F
     }
     val asPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { save(it) }
     val asText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { save(it) }
-    AlertDialog(
+    PopUp(
         onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Save chat") },
         text = {
             Column {

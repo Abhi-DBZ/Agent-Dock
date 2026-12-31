@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.19
+
+- New icons in the whole app: rounder, lighter and all from one set
+- Menus and pop-ups stand out on every theme, pitch black too: a lighter grey with a thin edge
+- The + menu has a Camera, to take a picture and send it right away
+
 ## v0.18.5
 
 - Pages that slide up from the bottom, such as Files, Clean up and the list of models, open at full height and close with one Back

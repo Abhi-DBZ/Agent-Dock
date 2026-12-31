@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.RowScope
@@ -30,14 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -127,15 +118,15 @@ fun HomeMenu(
             ModalDrawerSheet(drawerContainerColor = lerp(cs.surface, cs.surfaceContainerLow, 0.4f)) {
                 Text("AgentDock", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 12.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp)) {
-                    MenuTile(Icons.Outlined.AddComment, "New chat", cs.primary) { close(); onSwitch(app.chats.quick()) }
-                    MenuTile(Icons.Outlined.Folder, "Projects", onClick = onProjects)
-                    MenuTile(Icons.Outlined.Schedule, "Tasks") { app.page = AgentApp.Page.Tasks }
+                    MenuTile(Lucide.AddComment, "New chat", cs.primary) { close(); onSwitch(app.chats.quick()) }
+                    MenuTile(Lucide.Folder, "Projects", onClick = onProjects)
+                    MenuTile(Lucide.Schedule, "Tasks") { app.page = AgentApp.Page.Tasks }
                 }
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (searching) SearchField(query, { query = it }, Modifier.weight(1f)) { query = ""; searching = false }
                     else {
                         Text(if (saved?.isEmpty() == true) "Your chats show up here" else "Chats", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-                        if (chats.size > 1) IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search chats", tint = cs.onSurfaceVariant) }
+                        if (chats.size > 1) IconButton(onClick = { searching = true }) { Icon(Lucide.Search, "Search chats", tint = cs.onSurfaceVariant) }
                     }
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow), contentPadding = PaddingValues(6.dp)) {
@@ -155,11 +146,11 @@ fun HomeMenu(
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).clip(CircleShape).background(cs.surfaceContainerHigh).clickable(onClick = onSettings).height(52.dp).padding(start = 18.dp, end = 8.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Settings, null, tint = cs.onSurface)
+                    Icon(Lucide.Settings, null, tint = cs.onSurface)
                     Text("Settings", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     if (releaseOf(update) != null) Row(Modifier.height(36.dp).clip(CircleShape).background(cs.primary).clickable(role = Role.Button) { app.updates.show() }.padding(start = 12.dp, end = 16.dp),
                         Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Download, null, Modifier.size(18.dp), tint = cs.onPrimary)
+                        Icon(Lucide.Download, null, Modifier.size(18.dp), tint = cs.onPrimary)
                         Text("Update", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary)
                     }
                 }
@@ -170,7 +161,7 @@ fun HomeMenu(
         BackHandler(enabled = showing) { close() }
     }
 
-    if (usage) AlertDialog(
+    if (usage) PopUp(
         onDismissRequest = { usage = false }, title = { Text("Usage") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(18.dp)) {
@@ -228,7 +219,7 @@ internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Un
         var kept by remember(p.id) { mutableStateOf(emptySet<File>()) }
         var asked by remember(p.id) { mutableStateOf(false) }
         var saving by remember(p.id) { mutableStateOf(false) }
-        AlertDialog(
+        PopUp(
             onDismissRequest = { if (!saving) acting.deleting = null }, title = { Text("Delete this chat?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -290,7 +281,7 @@ internal fun SearchField(query: String, onChange: (String) -> Unit, modifier: Mo
         BasicTextField(query, onChange, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint }, singleLine = true,
             textStyle = style.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary))
     }
-    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Clear search", tint = cs.onSurfaceVariant) }
+    IconButton(onClick = onClose) { Icon(Lucide.Close, "Clear search", tint = cs.onSurfaceVariant) }
 }
 
 private fun resets(ctx: Context, time: Long, short: Boolean): String {

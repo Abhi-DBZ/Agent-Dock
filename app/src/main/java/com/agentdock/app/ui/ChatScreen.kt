@@ -53,11 +53,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.foundation.layout.offset
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.agentdock.app.chat.Block
 import com.agentdock.app.chat.FileNames
@@ -75,54 +73,11 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Difference
-import androidx.compose.material.icons.outlined.DriveFileMove
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -202,6 +157,7 @@ import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import androidx.core.content.FileProvider
 import java.io.File
 
 /** Shows [content] with the text size chosen for chats. Buttons and the rest of the app keep theirs. */
@@ -306,7 +262,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             val back = MaterialTheme.colorScheme.surface
             Box(Modifier.fillMaxWidth().height(20.dp).background(Brush.verticalGradient(listOf(back, back.copy(alpha = 0f)))))
             androidx.compose.animation.AnimatedVisibility(scrolledUp, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
-                SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } }, shape = CircleShape) { Icon(Icons.Outlined.ArrowDownward, "Newest message") }
+                SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } }, shape = CircleShape) { Icon(Lucide.ArrowDownward, "Newest message") }
             }
         } }
         state.asks.firstOrNull()?.let { key(it.id) { Appear(grow = true) { ChatText { AskCard(it, chat) } } } }
@@ -373,7 +329,7 @@ private fun efforts(state: ChatState) = if (state.models.isEmpty()) Words.EFFORT
 @Composable
 internal fun RenameDialog(name: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     val field = remember { TextFieldState(name) }
-    AlertDialog(
+    PopUp(
         onDismissRequest = onDismiss, title = { Text("Rename chat") },
         text = {
             OutlinedTextField(field, Modifier.fillMaxWidth(), lineLimits = TextFieldLineLimits.SingleLine, label = { Text("Name") },
@@ -394,12 +350,12 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
     Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp).fillMaxWidth().height(60.dp).clip(RoundedCornerShape(26.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         FilledTonalIconButton(onClick = onMenu ?: onBack, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
-            if (onMenu != null) Icon(Icons.Outlined.Menu, "Menu") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+            if (onMenu != null) Icon(Lucide.Menu, "Menu") else Icon(Lucide.ArrowBack, "Back")
         }
         // An empty new chat has no name and nothing to say, so there is room to look for another one.
         if (onSearch != null) Row(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp).height(44.dp).clip(CircleShape).background(cs.surfaceContainerHighest)
             .clickable(enabled = search == null, role = Role.Button) { onSearch("") }.padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+            Icon(Lucide.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
             if (search == null) Text("Search chats", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
             else SearchField(search, onSearch, Modifier.weight(1f)) { onSearch(null) }
         }
@@ -412,18 +368,13 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
                     style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             }
         }
-        if (onSearch == null) IconButton(onClick = onNew) { Icon(Icons.Outlined.AddComment, "New chat") }
-        if (onMenu == null) IconButton(onClick = onPast) { Icon(Icons.Outlined.History, "Past chats") }
+        if (onSearch == null) IconButton(onClick = onNew) { Icon(Lucide.AddComment, "New chat") }
+        if (onMenu == null) IconButton(onClick = onPast) { Icon(Lucide.History, "Past chats") }
         if (search == null) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }, Modifier.width(216.dp), shape = RoundedCornerShape(24.dp), containerColor = cs.surfaceContainerHigh) {
+            IconButton(onClick = { menu = true }) { Icon(Lucide.MoreVert, "More") }
+            Menu(menu, { menu = false }) {
                 @Composable
-                fun row(icon: ImageVector, text: String, enabled: Boolean = true, tint: Color = cs.onSurfaceVariant, go: () -> Unit) =
-                    Row(Modifier.fillMaxWidth().height(40.dp).clickable(enabled = enabled, role = Role.Button) { menu = false; go() }.alpha(if (enabled) 1f else 0.4f).padding(horizontal = 18.dp),
-                        Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                        Icon(icon, null, Modifier.size(20.dp), tint = tint)
-                        Text(text, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                fun row(icon: ImageVector, text: String, enabled: Boolean = true, tint: Color = cs.onSurface, go: () -> Unit) = MenuRow(icon, text, enabled, tint, 40.dp) { menu = false; go() }
                 @Composable
                 fun line() = HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 3.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                 state.used?.let { used ->
@@ -432,25 +383,25 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
                             Text("5-hour limit", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                             Text("$used%", style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
                         }
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(cs.surfaceContainerHighest)) {
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(cs.outline.copy(alpha = 0.4f))) {
                             Box(Modifier.fillMaxWidth((used / 100f).coerceIn(0.02f, 1f)).height(4.dp).background(if (used >= 90) cs.error else cs.primary, CircleShape))
                         }
                     }
                 }
-                if (onRename != null) row(Icons.Outlined.Edit, "Rename") { onRename() }
-                if (onFind != null) row(Icons.Outlined.Search, "Find in chat") { onFind() }
+                if (onRename != null) row(Lucide.Edit, "Rename") { onRename() }
+                if (onFind != null) row(Lucide.Search, "Find in chat") { onFind() }
                 if (onRename != null || onFind != null) line()
-                row(Icons.Outlined.Description, "Files") { onFiles() }
-                if (onSearch == null) row(Icons.Outlined.Difference, "What changed") { onChanges() }
-                if (onSave != null) row(Icons.Outlined.SaveAlt, "Save or share") { onSave() }
+                row(Lucide.Description, "Files") { onFiles() }
+                if (onSearch == null) row(Lucide.Difference, "What changed") { onChanges() }
+                if (onSave != null) row(Lucide.SaveAlt, "Save or share") { onSave() }
                 line()
-                if (onMove != null) row(Icons.Outlined.DriveFileMove, "Move to project", enabled = !state.busy) { onMove() }
-                row(Icons.Outlined.CloudUpload, "GitHub") { onGitHub() }
-                row(Icons.Outlined.Terminal, "Terminal") { onTerminal() }
+                if (onMove != null) row(Lucide.DriveFileMove, "Move to project", enabled = !state.busy) { onMove() }
+                row(Lucide.CloudUpload, "GitHub") { onGitHub() }
+                row(Lucide.Terminal, "Terminal") { onTerminal() }
                 // An empty new chat has nothing to clean. Not while Claude works either: it may need the files.
                 if (onSearch == null) {
                     line()
-                    row(Icons.Outlined.CleaningServices, "Clean up", enabled = !state.busy, tint = cs.primary) { onClean() }
+                    row(Lucide.CleaningServices, "Clean up", enabled = !state.busy, tint = cs.primary) { onClean() }
                 }
             }
         }
@@ -528,7 +479,7 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
                 modifier = Modifier.clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).clickable(onClickLabel = "Message actions", onClick = onActions)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     if (item.photos > item.pictures.size) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Image, null, Modifier.size(16.dp), tint = cs.onPrimaryContainer)
+                        Icon(Lucide.Image, null, Modifier.size(16.dp), tint = cs.onPrimaryContainer)
                         Text(if (item.photos == 1) " 1 photo" else " ${item.photos} photos", style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer)
                     }
                     if (item.text.isNotEmpty()) SelectionContainer { Text(item.text, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer) }
@@ -572,20 +523,20 @@ private fun AnswerButtons(text: String) {
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     // The first sign lines up with the text above it.
     Row(Modifier.offset(x = (-11).dp)) {
-        IconButton(onClick = { ctx.copy(text); copied = true }, Modifier.size(40.dp)) { Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, if (copied) "Copied" else "Copy answer", Modifier.size(18.dp), tint = tint) }
-        IconButton(onClick = { ctx.shareText(text) }, Modifier.size(40.dp)) { Icon(Icons.Outlined.Share, "Share answer", Modifier.size(18.dp), tint = tint) }
+        IconButton(onClick = { ctx.copy(text); copied = true }, Modifier.size(40.dp)) { Icon(if (copied) Lucide.Check else Lucide.ContentCopy, if (copied) "Copied" else "Copy answer", Modifier.size(18.dp), tint = tint) }
+        IconButton(onClick = { ctx.shareText(text) }, Modifier.size(40.dp)) { Icon(Lucide.Share, "Share answer", Modifier.size(18.dp), tint = tint) }
     }
 }
 
 private fun icon(tool: String) = when (tool) {
-    "Read" -> Icons.Outlined.Description
-    "Write", "Edit", "MultiEdit", "NotebookEdit" -> Icons.Outlined.Edit
-    "Bash", "PowerShell" -> Icons.Outlined.Terminal
-    "Grep", "Glob", "LS" -> Icons.Outlined.Search
-    "WebSearch", "WebFetch" -> Icons.Outlined.Language
-    "Task", "Agent" -> Icons.Outlined.SmartToy
-    "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ExitPlanMode" -> Icons.Outlined.Checklist
-    else -> Icons.Outlined.Build
+    "Read" -> Lucide.Description
+    "Write", "Edit", "MultiEdit", "NotebookEdit" -> Lucide.Edit
+    "Bash", "PowerShell" -> Lucide.Terminal
+    "Grep", "Glob", "LS" -> Lucide.Search
+    "WebSearch", "WebFetch" -> Lucide.Language
+    "Task", "Agent" -> Lucide.SmartToy
+    "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ExitPlanMode" -> Lucide.Checklist
+    else -> Lucide.Build
 }
 
 /** The pictures sent by either side, oldest first, to swipe through. [looked]: those of Claude's steps that are shown. */
@@ -621,13 +572,13 @@ private fun StepGroup(place: Place, live: Boolean) {
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
             Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide steps" else "Show steps") { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (live) Dots()
-                else Icon(Icons.Outlined.DoneAll, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                else Icon(Lucide.DoneAll, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                 Text(title, style = MaterialTheme.typography.bodyMedium, color = if (live || open) cs.onSurface else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
                 if (live) { if (tools.size > 1) Text("${tools.size}", style = MaterialTheme.typography.labelMedium, color = cs.outline) }
                 else if (failed > 0) Text("$failed failed", style = MaterialTheme.typography.labelMedium, color = cs.error)
                 val turned by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
-                Icon(Icons.Outlined.ExpandMore, null, Modifier.padding(start = 8.dp).size(18.dp).rotate(turned), tint = cs.outline)
+                Icon(Lucide.ExpandMore, null, Modifier.padding(start = 8.dp).size(18.dp).rotate(turned), tint = cs.outline)
             }
             if (open) Column(Modifier.padding(bottom = 6.dp)) {
                 remember(place) { Steps.runs(place.items) }.forEach { run ->
@@ -646,7 +597,7 @@ private fun StepGroup(place: Place, live: Boolean) {
 }
 
 @Composable
-private fun Thought(t: ThoughtItem, plain: Boolean = false) = Expandable(Icons.Outlined.Lightbulb, if (t.live) "Thinking" else "Thought about it", t.live, false, plain) {
+private fun Thought(t: ThoughtItem, plain: Boolean = false) = Expandable(Lucide.Lightbulb, if (t.live) "Thinking" else "Thought about it", t.live, false, plain) {
     SelectionContainer { Text(t.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
@@ -681,11 +632,11 @@ private fun Expandable(icon: ImageVector, title: String, live: Boolean, failed: 
     Column(if (plain) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (live) Dots()
-            else Icon(if (failed) Icons.Outlined.ErrorOutline else icon, if (failed) "Didn't work" else null, Modifier.size(18.dp), tint = if (failed) cs.error else cs.onSurfaceVariant)
+            else Icon(if (failed) Lucide.ErrorOutline else icon, if (failed) "Didn't work" else null, Modifier.size(18.dp), tint = if (failed) cs.error else cs.onSurfaceVariant)
             Text(title, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
             val turned by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
-            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp).rotate(turned), tint = cs.outline)
+            Icon(Lucide.ExpandMore, null, Modifier.size(18.dp).rotate(turned), tint = cs.outline)
         }
         if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) { content() }
     }
@@ -699,7 +650,7 @@ private fun Mono(text: String) = SelectionContainer {
 
 /** Under the newest answer: how much was changed for it. */
 @Composable
-private fun Changed(files: List<FileChange>, onClick: () -> Unit) = Row(Modifier.padding(vertical = 8.dp)) { Pill(total(files), Icons.Outlined.Difference, onClick) }
+private fun Changed(files: List<FileChange>, onClick: () -> Unit) = Row(Modifier.padding(vertical = 8.dp)) { Pill(total(files), Lucide.Difference, onClick) }
 
 @Composable
 internal fun DiffView(lines: List<DiffLine>) {
@@ -811,9 +762,9 @@ private fun FindBar(query: String, at: Int, count: Int, onChange: (String) -> Un
     Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(query, onChange, Modifier.weight(1f).focusRequester(focus), placeholder = { Text("Find in chat") }, singleLine = true, shape = CircleShape,
             trailingIcon = { if (query.isNotBlank()) Text(if (count == 0) "None" else "${at + 1}/$count", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 12.dp)) })
-        IconButton(enabled = count > 1, onClick = { onMove(1) }) { Icon(Icons.Outlined.ArrowUpward, "Earlier") }
-        IconButton(enabled = count > 1, onClick = { onMove(-1) }) { Icon(Icons.Outlined.ArrowDownward, "Later") }
-        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close search") }
+        IconButton(enabled = count > 1, onClick = { onMove(1) }) { Icon(Lucide.ArrowUpward, "Earlier") }
+        IconButton(enabled = count > 1, onClick = { onMove(-1) }) { Icon(Lucide.ArrowDownward, "Later") }
+        IconButton(onClick = onClose) { Icon(Lucide.Close, "Close search") }
     }
 }
 
@@ -830,11 +781,11 @@ private fun MessageSheet(item: Item, onDismiss: () -> Unit, onEdit: (String) -> 
             Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 18.dp))
         }
         Column(Modifier.padding(bottom = 24.dp)) {
-            row(Icons.Outlined.ContentCopy, "Copy") { ctx.copy(text); onDismiss() }
-            row(Icons.Outlined.Share, "Share") { ctx.shareText(text); onDismiss() }
+            row(Lucide.ContentCopy, "Copy") { ctx.copy(text); onDismiss() }
+            row(Lucide.Share, "Share") { ctx.shareText(text); onDismiss() }
             if (item is UserItem) {
-                row(Icons.Outlined.Edit, "Edit and send again") { onDismiss(); onEdit(text) }
-                row(Icons.Outlined.BookmarkAdd, "Save as prompt") { app.settings.setPrompts((listOf(text) + app.settings.prompts.value).distinct()); onDismiss() }
+                row(Lucide.Edit, "Edit and send again") { onDismiss(); onEdit(text) }
+                row(Lucide.BookmarkAdd, "Save as prompt") { app.settings.setPrompts((listOf(text) + app.settings.prompts.value).distinct()); onDismiss() }
             }
         }
     }
@@ -855,7 +806,7 @@ private fun PromptsSheet(draft: String, onDismiss: () -> Unit, onPick: (String) 
             items(prompts, key = { it }) { p ->
                 Row(Modifier.fillMaxWidth().clickable { onPick(p) }.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(p, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { s.setPrompts(prompts - p) }) { Icon(Icons.Outlined.Delete, "Delete prompt", tint = cs.onSurfaceVariant) }
+                    IconButton(onClick = { s.setPrompts(prompts - p) }) { Icon(Lucide.Delete, "Delete prompt", tint = cs.onSurfaceVariant) }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -972,6 +923,15 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
         if (pictures.isNotEmpty()) add(pictures)
         if (others.isNotEmpty()) addFiles(others)
     }
+    /** Where the phone's camera app puts its picture. It outlives this app being closed in between. */
+    var shot by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> shot?.let(::File)?.takeIf { ok }?.let { add(listOf(FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", it))) } }
+    fun shoot() {
+        // Copies to share are cleared from there after a day, and so is this one.
+        val f = File(ctx.cacheDir, "share/${System.nanoTime()}/photo.jpg").apply { parentFile!!.mkdirs() }
+        shot = f.path
+        runCatching { camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)) }.onFailure { Toast.makeText(ctx, "This phone has no camera app", Toast.LENGTH_LONG).show() }
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { add(it) }
     // Pictures pasted into the text box, from its Paste button or from the keyboard. Text goes on as usual.
     val pasted = remember {
@@ -1015,16 +975,16 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         Box {
                             Image(p.preview.asImageBitmap(), "Picture to send", Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
                             Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).background(cs.surface, CircleShape).clip(CircleShape).clickable { photos = photos - p },
-                                contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, "Remove picture", Modifier.size(16.dp)) }
+                                contentAlignment = Alignment.Center) { Icon(Lucide.Close, "Remove picture", Modifier.size(16.dp)) }
                         }
                     }
                 }
                 if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
                     files.forEach { f ->
                         Row(Modifier.clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Description, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                            Icon(Lucide.Description, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                             Text(f.substringAfterLast('/'), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 180.dp))
-                            IconButton(onClick = { files = files - f; scope.launch(Dispatchers.IO) { File(File(ctx.app.linux.projects, chat.project), f).delete() } }) { Icon(Icons.Outlined.Close, "Remove file", Modifier.size(16.dp)) }
+                            IconButton(onClick = { files = files - f; scope.launch(Dispatchers.IO) { File(File(ctx.app.linux.projects, chat.project), f).delete() } }) { Icon(Lucide.Close, "Remove file", Modifier.size(16.dp)) }
                         }
                     }
                 }
@@ -1033,15 +993,14 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                     Box {
                         FilledTonalIconButton(onClick = { copied = clipboardHasImage(ctx); adding = true },
                             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
-                            Icon(Icons.Outlined.Add, "Add")
+                            Icon(Lucide.Add, "Add")
                         }
-                        DropdownMenu(adding, { adding = false }) {
-                            DropdownMenuItem({ Text("Choose photos") }, { adding = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                leadingIcon = { Icon(Icons.Outlined.Image, null) })
-                            DropdownMenuItem({ Text(if (copied) "Paste image" else "No copied image to paste") }, { adding = false; add(clipboardImages(ctx)) }, enabled = copied,
-                                leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) })
-                            DropdownMenuItem({ Text("Attach files") }, { adding = false; pickFiles.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) })
-                            DropdownMenuItem({ Text("Saved prompts") }, { adding = false; onPrompts() }, leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) })
+                        Menu(adding, { adding = false }) {
+                            MenuRow(Lucide.Camera, "Camera") { adding = false; shoot() }
+                            MenuRow(Lucide.Image, "Photos") { adding = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            MenuRow(Lucide.AttachFile, "Files") { adding = false; pickFiles.launch(arrayOf("*/*")) }
+                            MenuRow(Lucide.ContentPaste, if (copied) "Paste image" else "No copied image", enabled = copied) { adding = false; add(clipboardImages(ctx)) }
+                            MenuRow(Lucide.Bookmarks, "Saved prompts") { adding = false; onPrompts() }
                         }
                     }
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
@@ -1056,24 +1015,24 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                             )
                         }
                     }
-                    IconButton(onClick = { speak() }) { Icon(Icons.Outlined.Mic, "Speak", tint = cs.onSurfaceVariant) }
+                    IconButton(onClick = { speak() }) { Icon(Lucide.Mic, "Speak", tint = cs.onSurfaceVariant) }
                     val stops = state.busy && !ready
                     FilledIconButton(onClick = if (stops) onStop else ({
                         val p = photos
                         val all = if (files.isEmpty()) text else (text.trim() + "\n\nAttached files:\n" + files.joinToString("\n") { "- $it" }).trim()
                         field.clearText(); photos = emptyList(); files = emptyList(); onSend(all, p)
                     }), enabled = stops || ready && coming == 0) {
-                        Crossfade(stops, animationSpec = tween(160), label = "send") { if (it) Icon(Icons.Outlined.Stop, "Stop") else Icon(Icons.Outlined.ArrowUpward, "Send") }
+                        Crossfade(stops, animationSpec = tween(160), label = "send") { if (it) Icon(Lucide.Stop, "Stop") else Icon(Lucide.ArrowUpward, "Send") }
                     }
                 }
                 Row(Modifier.padding(top = 6.dp).fillMaxWidth().height(40.dp).clip(CircleShape).background(cs.surfaceContainerHighest.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
                     val model = state.models.firstOrNull { it.value == state.model }?.name ?: "Default"
-                    Setting(Icons.Outlined.Shield, Words.mode(state.mode), onMode)
+                    Setting(Lucide.Shield, Words.mode(state.mode), onMode)
                     VerticalDivider(Modifier.height(18.dp), color = cs.outlineVariant)
-                    Setting(Icons.Outlined.AutoAwesome, model.substringBefore(" ("), onModel)
+                    Setting(Lucide.AutoAwesome, model.substringBefore(" ("), onModel)
                     if (efforts(state).isNotEmpty()) {
                         VerticalDivider(Modifier.height(18.dp), color = cs.outlineVariant)
-                        Setting(Icons.Outlined.Speed, if (state.effort == "default") "Effort" else Words.effort(state.effort), onEffort)
+                        Setting(Lucide.Speed, if (state.effort == "default") "Effort" else Words.effort(state.effort), onEffort)
                     }
                 }
             }
@@ -1130,7 +1089,7 @@ private fun PastSheet(chats: List<PastChat>, current: String, onDismiss: () -> U
         }
     }
     deleting?.let { p ->
-        AlertDialog(
+        PopUp(
             onDismissRequest = { deleting = null }, title = { Text("Delete this chat?") },
             text = { Text("\"${p.title}\" is removed from this phone. Files Claude made stay.") },
             confirmButton = { TextButton(onClick = { deleting = null; onDelete(p) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
@@ -1161,14 +1120,14 @@ internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true,
                     color = if (current || status != null) cs.primary else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+        if (pinned) Icon(Lucide.PushPin, "Pinned", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
         if (onDelete != null) Box {
-            if (dots) IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Chat actions", tint = cs.onSurfaceVariant) }
-            DropdownMenu(menu, { menu = false }) {
-                if (onPin != null) DropdownMenuItem({ Text(if (pinned) "Unpin" else "Pin to top") }, { menu = false; onPin() }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
-                if (onRename != null) DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
-                if (onMove != null) DropdownMenuItem({ Text("Move to a project") }, { menu = false; onMove() }, enabled = doing != Doing.WORKING && doing != Doing.WAITING, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) })
-                DropdownMenuItem({ Text("Delete chat") }, { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Outlined.Delete, null) })
+            if (dots) IconButton(onClick = { menu = true }) { Icon(Lucide.MoreVert, "Chat actions", tint = cs.onSurfaceVariant) }
+            Menu(menu, { menu = false }) {
+                if (onPin != null) MenuRow(Lucide.PushPin, if (pinned) "Unpin" else "Pin to top") { menu = false; onPin() }
+                if (onRename != null) MenuRow(Lucide.Edit, "Rename") { menu = false; onRename() }
+                if (onMove != null) MenuRow(Lucide.DriveFileMove, "Move to a project", enabled = doing != Doing.WORKING && doing != Doing.WAITING) { menu = false; onMove() }
+                MenuRow(Lucide.Delete, "Delete chat") { menu = false; onDelete() }
             }
         }
     }

@@ -50,9 +50,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -184,8 +181,8 @@ internal fun BoxScope.ViewerTop(label: String, file: File, onClose: () -> Unit) 
     Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f).padding(start = 12.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
         SaveButton(file, Color.White)
-        IconButton(onClick = { scope.launch { ctx.share(file) } }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
-        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
+        IconButton(onClick = { scope.launch { ctx.share(file) } }) { Icon(Lucide.Share, "Share", tint = Color.White) }
+        IconButton(onClick = onClose) { Icon(Lucide.Close, "Close", tint = Color.White) }
     }
 }
 

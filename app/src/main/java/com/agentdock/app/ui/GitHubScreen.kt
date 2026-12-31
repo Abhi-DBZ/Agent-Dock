@@ -14,10 +14,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -67,7 +63,7 @@ internal fun ConnectGitHub(onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var claude by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(
+    PopUp(
         onDismissRequest = { if (!busy) onDone() }, title = { Text("Connect GitHub") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
@@ -148,8 +144,8 @@ fun GitHubScreen(project: String, onBack: () -> Unit) {
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("GitHub") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
-            actions = { IconButton(onClick = { reload++ }) { Icon(Icons.Outlined.Refresh, "Look again") } })
+        TopAppBar(title = { Text("GitHub") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Lucide.ArrowBack, "Back") } },
+            actions = { IconButton(onClick = { reload++ }) { Icon(Lucide.Refresh, "Look again") } })
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
             val all = repos
@@ -194,7 +190,7 @@ fun GitHubScreen(project: String, onBack: () -> Unit) {
     if (looking) cwd?.let { ChangesSheet(project, null, it) { looking = false } }
     if (connecting) ConnectGitHub { connecting = false }
     if (pushing) state?.let { s ->
-        AlertDialog(
+        PopUp(
             onDismissRequest = { pushing = false }, title = { Text("Push to GitHub?") },
             text = { Text("Your commits go to the branch ${s.branch} of ${s.repo}. If the project builds or releases from that branch, that may start too.") },
             confirmButton = { TextButton(onClick = { pushing = false; run("Pushing", "Pushed") { d, r -> hub.push(d, r); app.watchBuild { listOf(d) } } }) { Text("Push") } },

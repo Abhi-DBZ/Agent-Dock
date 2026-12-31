@@ -18,12 +18,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -154,16 +148,16 @@ internal fun CleanUpSheet(chat: Chat, onDismiss: () -> Unit) {
                 pill(1, 2.2f) {
                     fun set(v: Int) { app.settings.setCleanDays(v); pick = 1; typing = false; result = null }
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        IconButton(onClick = { set(days - 1) }, enabled = !busy) { Icon(Icons.Outlined.Remove, "Fewer days", tint = ink(1)) }
+                        IconButton(onClick = { set(days - 1) }, enabled = !busy) { Icon(Lucide.Remove, "Fewer days", tint = ink(1)) }
                         if (typing) DaysField(days, ink(1), app.settings::setCleanDays) { typing = false }
                         else Text("$days days", style = type.labelLarge, color = ink(1), maxLines = 1)
-                        IconButton(onClick = { set(days + 1) }, enabled = !busy) { Icon(Icons.Outlined.Add, "More days", tint = ink(1)) }
+                        IconButton(onClick = { set(days + 1) }, enabled = !busy) { Icon(Lucide.Add, "More days", tint = ink(1)) }
                     }
                 }
                 pill(2, 1f) { Text("All", style = type.labelLarge, color = ink(2)) }
             }
             Column(Modifier.padding(vertical = 12.dp)) {
-                listOf(Icons.Outlined.AttachFile to "Files you sent", Icons.Outlined.Image to "Pictures Claude made", Icons.Outlined.Description to "Other files Claude made").forEachIndexed { n, (icon, name) ->
+                listOf(Lucide.AttachFile to "Files you sent", Lucide.Image to "Pictures Claude made", Lucide.Description to "Other files Claude made").forEachIndexed { n, (icon, name) ->
                     if (work && n > 0) return@forEachIndexed
                     val row = rows?.get(n)
                     val some = row?.first?.isNotEmpty() == true && !busy

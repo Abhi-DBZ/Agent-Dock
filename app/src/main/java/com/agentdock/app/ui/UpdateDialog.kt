@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +36,7 @@ fun UpdateDialog(state: Update, onClose: () -> Unit) {
     val waiting by app.updates.whenDone.collectAsState()
     val busy = app.busy()
     val loading = state as? Update.Downloading
-    AlertDialog(
+    PopUp(
         onDismissRequest = { if (loading == null) onClose() },
         title = { Text("AgentDock ${r.version}") },
         text = {

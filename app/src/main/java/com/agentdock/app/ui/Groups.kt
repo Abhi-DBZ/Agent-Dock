@@ -24,13 +24,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,12 +78,12 @@ class GroupScope {
                     Text(title, style = MaterialTheme.typography.bodyLarge)
                     sample()
                 }
-                IconButton(onClick = { onChange(value - 1) }, Modifier.size(40.dp), enabled = value > range.first) { Icon(Icons.Outlined.Remove, "$title smaller", Modifier.size(18.dp)) }
+                IconButton(onClick = { onChange(value - 1) }, Modifier.size(40.dp), enabled = value > range.first) { Icon(Lucide.Remove, "$title smaller", Modifier.size(18.dp)) }
                 AnimatedContent(value, transitionSpec = {
                     val side = if (targetState > initialState) 1 else -1
                     (fadeIn(tween(140)) + slideInVertically(tween(160)) { it / 2 * side }) togetherWith (fadeOut(tween(100)) + slideOutVertically(tween(160)) { -it / 2 * side })
                 }, label = title) { Text("$it", Modifier.widthIn(min = 22.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
-                IconButton(onClick = { onChange(value + 1) }, Modifier.size(40.dp), enabled = value < range.last) { Icon(Icons.Outlined.Add, "$title larger", Modifier.size(18.dp)) }
+                IconButton(onClick = { onChange(value + 1) }, Modifier.size(40.dp), enabled = value < range.last) { Icon(Lucide.Add, "$title larger", Modifier.size(18.dp)) }
             }
         }
     }
@@ -105,13 +98,13 @@ internal fun SearchBar(query: String, hint: String, onChange: (String) -> Unit) 
     val style = MaterialTheme.typography.bodyLarge
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).height(48.dp).clip(CircleShape).background(cs.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+        Icon(Lucide.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
         Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             if (query.isEmpty()) Text(hint, style = style, color = cs.onSurfaceVariant)
             BasicTextField(query, onChange, Modifier.fillMaxWidth().semantics { contentDescription = hint }, singleLine = true,
                 textStyle = style.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary))
         }
-        if (query.isNotEmpty()) IconButton(onClick = { onChange("") }, Modifier.size(40.dp)) { Icon(Icons.Outlined.Close, "Clear search", Modifier.size(18.dp), tint = cs.onSurfaceVariant) }
+        if (query.isNotEmpty()) IconButton(onClick = { onChange("") }, Modifier.size(40.dp)) { Icon(Lucide.Close, "Clear search", Modifier.size(18.dp), tint = cs.onSurfaceVariant) }
     }
 }
 
@@ -147,14 +140,14 @@ private fun LineRow(icon: ImageVector, title: String, hint: String, enabled: Boo
 }
 
 @Composable
-fun Chevron() = Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.outline)
+fun Chevron() = Icon(Lucide.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.outline)
 
 @Composable
 fun ColourDot(c: Color) = Box(Modifier.padding(end = 4.dp).size(20.dp).background(c, CircleShape))
 
 @Composable
 fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
-    AlertDialog(
+    PopUp(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

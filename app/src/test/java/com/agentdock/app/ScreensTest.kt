@@ -337,7 +337,7 @@ class ScreensTest {
     @Test fun pastesAnImageAndPicksAMode() {
         shows("What should we work on?")
         rule.onNodeWithContentDescription("Add").performClick()
-        shows("No copied image to paste")
+        shows("No copied image"); shows("Camera")
         rule.onNodeWithText("Message Claude").performClick() // Closes the menu.
         rule.waitForIdle()
         val png = File(app.cacheDir, "copied.png")

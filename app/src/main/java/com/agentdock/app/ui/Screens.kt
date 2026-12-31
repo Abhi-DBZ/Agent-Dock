@@ -28,19 +28,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -104,7 +92,7 @@ fun AppScreen() {
 
     crash?.let { text ->
         val ctx = LocalContext.current
-        AlertDialog(
+        PopUp(
             onDismissRequest = { crash = null },
             title = { Text("AgentDock closed on an error") },
             text = { Text("Copy the details to get it fixed. They don't include your chats.") },
@@ -169,7 +157,7 @@ fun android.content.Context.copy(text: String) {
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-        BigIcon(Icons.Outlined.Lock)
+        BigIcon(Lucide.Lock)
         Spacer(Modifier.height(20.dp))
         Button(onClick = onUnlock) { Text("Unlock") }
     }
@@ -191,7 +179,7 @@ private fun SetupScreen(setup: Setup, onOpen: (Session) -> Unit) {
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
-        BigIcon(Icons.Outlined.Terminal)
+        BigIcon(Lucide.Terminal)
         Spacer(Modifier.height(20.dp))
         Text("Claude Code on this phone", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
@@ -253,17 +241,17 @@ private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, on
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Projects") }, navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                IconButton(onClick = onBack) { Icon(Lucide.ArrowBack, "Back") }
             })
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Outlined.Add, "New project") }, text = { Text("New project") })
+            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Lucide.Add, "New project") }, text = { Text("New project") })
         },
     ) { pad ->
         val list = projects
         if (list != null && list.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(pad).padding(28.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                BigIcon(Icons.Outlined.Folder)
+                BigIcon(Lucide.Folder)
                 Spacer(Modifier.height(16.dp))
                 Text("A project keeps its files and all chats about it together. For a quick question, just start a new chat.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -287,7 +275,7 @@ private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, on
 
     if (adding) NewProject(onDismiss = { adding = false }, onChat, onOpen)
     deleting?.let { name ->
-        AlertDialog(
+        PopUp(
             onDismissRequest = { deleting = null },
             title = { Text("Delete $name?") },
             text = { Text("All files and chats in this project are deleted from the phone. This can't be undone.") },
@@ -315,7 +303,7 @@ private fun ProjectCard(name: String, status: String?, onClick: () -> Unit, onCl
     Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.clickable(onClick = onClick).padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Folder, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
+                Icon(Lucide.Folder, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -324,11 +312,11 @@ private fun ProjectCard(name: String, status: String?, onClick: () -> Unit, onCl
                     color = if (status != null) cs.primary else cs.onSurfaceVariant)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for $name") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Claude in the terminal") }, { menu = false; onClaude() }, leadingIcon = { Icon(Icons.Outlined.Code, null) })
-                    DropdownMenuItem({ Text("Open terminal") }, { menu = false; onShell() }, leadingIcon = { Icon(Icons.Outlined.Terminal, null) })
-                    DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Outlined.Delete, null) })
+                IconButton(onClick = { menu = true }) { Icon(Lucide.MoreVert, "More for $name") }
+                Menu(menu, { menu = false }) {
+                    MenuRow(Lucide.Code, "Claude in the terminal") { menu = false; onClaude() }
+                    MenuRow(Lucide.Terminal, "Open terminal") { menu = false; onShell() }
+                    MenuRow(Lucide.Delete, "Delete") { menu = false; onDelete() }
                 }
             }
         }
@@ -362,7 +350,7 @@ private fun NewProjectDialog(taken: List<String>, onDismiss: () -> Unit, onCreat
     val url = text.trim().takeIf { github && it.startsWith("https://") }
     val name = if (github) url?.let(Linux::nameFromRepo) else if (text.isBlank()) suggested else Linux.projectName(text)?.takeUnless(Chats::isQuick)
     val exists = name != null && name in taken
-    AlertDialog(
+    PopUp(
         onDismissRequest = onDismiss,
         title = { Text(if (github) "Copy from GitHub" else "New project") },
         text = {

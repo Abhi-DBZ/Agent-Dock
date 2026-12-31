@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -157,13 +154,13 @@ fun ColourPicker(wallpaper: Boolean, seed: Int, swatch: Int = 40, onWallpaper: (
     ) {
         if (Build.VERSION.SDK_INT >= 31) {
             Swatch(selected = wallpaper, fill = cs.surfaceContainerHighest, label = "Wallpaper colours", size = swatch, onClick = onWallpaper) {
-                Icon(Icons.Outlined.Wallpaper, null, tint = if (wallpaper) cs.onPrimary else cs.onSurfaceVariant)
+                Icon(Lucide.Wallpaper, null, tint = if (wallpaper) cs.onPrimary else cs.onSurfaceVariant)
             }
         }
         APP_COLOURS.forEach { (name, c) ->
             val on = !wallpaper && seed == c
             Swatch(selected = on, fill = Color(c), label = name, size = swatch, onClick = { onColour(c) }) {
-                if (on) Icon(Icons.Outlined.Check, null, tint = if (Color(c).luminance() > 0.4f) Color.Black else Color.White)
+                if (on) Icon(Lucide.Check, null, tint = if (Color(c).luminance() > 0.4f) Color.Black else Color.White)
             }
         }
     }

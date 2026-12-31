@@ -14,15 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -53,17 +44,17 @@ import com.agentdock.app.linux.Part
 private class About(val part: Part, val icon: ImageVector, val name: String, val use: String, val without: String)
 
 private val PARTS = listOf(
-    About(Part.LEFTOVERS, Icons.Outlined.CleaningServices, "Temporary files", "Downloads and caches left behind by programs.",
+    About(Part.LEFTOVERS, Lucide.CleaningServices, "Temporary files", "Downloads and caches left behind by programs.",
         "Not needed. Programs make them again if they have to."),
-    About(Part.OLD_VERSIONS, Icons.Outlined.History, "Old Claude Code versions", "Earlier versions kept after an update.",
+    About(Part.OLD_VERSIONS, Lucide.History, "Old Claude Code versions", "Earlier versions kept after an update.",
         "Not needed. The version you use stays."),
-    About(Part.CHATS, Icons.AutoMirrored.Outlined.Chat, "Chats", "Chats without a project, and the files Claude made in them.",
+    About(Part.CHATS, Lucide.Chat, "Chats", "Chats without a project, and the files Claude made in them.",
         "Can't be brought back."),
-    About(Part.PROJECTS, Icons.Outlined.Folder, "Projects", "All your project folders, and the chats in them.",
+    About(Part.PROJECTS, Lucide.Folder, "Projects", "All your project folders, and the chats in them.",
         "Can't be brought back. To delete just one, use the Projects page."),
-    About(Part.SIGN_IN, Icons.AutoMirrored.Outlined.Login, "Sign-in", "Keeps you signed in to Claude.",
+    About(Part.SIGN_IN, Lucide.Login, "Sign-in", "Keeps you signed in to Claude.",
         "You have to sign in again before you can chat."),
-    About(Part.LINUX, Icons.Outlined.Terminal, "Linux and Claude Code", "The system that runs Claude, with every tool installed in it. The app needs it.",
+    About(Part.LINUX, Lucide.Terminal, "Linux and Claude Code", "The system that runs Claude, with every tool installed in it. The app needs it.",
         "Removes everything above too, and the app has to be set up again."),
 )
 
@@ -83,7 +74,7 @@ fun StorageScreen(sizes: Map<Part, Long>?, onBack: () -> Unit, onRemoving: () ->
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Storage") }, navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                IconButton(onClick = onBack) { Icon(Lucide.ArrowBack, "Back") }
             })
         },
         bottomBar = {
@@ -115,7 +106,7 @@ fun StorageScreen(sizes: Map<Part, Long>?, onBack: () -> Unit, onRemoving: () ->
         }
     }
 
-    if (asking) AlertDialog(
+    if (asking) PopUp(
         onDismissRequest = { asking = false },
         title = { Text(if (all) "Remove everything?" else "Remove selected files?") },
         text = {

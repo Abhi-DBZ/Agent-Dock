@@ -4,7 +4,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -33,12 +32,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -142,13 +135,13 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
         // The search takes the title's place, as it does in the side menu.
         val q = query
         if (q != null) Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp).clip(CircleShape).background(cs.surfaceContainerHighest).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+            Icon(Lucide.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
             SearchField(q, { query = it }, Modifier.weight(1f), "Search files") { query = null }
         }
         else Row(Modifier.padding(start = 24.dp, end = 16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (all) "Files from all chats" else "Files", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             if (every.isNotEmpty()) FilledTonalIconButton(onClick = { query = "" }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
-                Icon(Icons.Outlined.Search, "Search files")
+                Icon(Lucide.Search, "Search files")
             }
         }
         // Only what there is; one kind alone needs no filter.
@@ -169,7 +162,7 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
             items(list, key = { it.file.path }) { found ->
                 val f = found.file
                 Row(Modifier.fillMaxWidth().clickable { opened = found }.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (isPicture(f)) Icons.Outlined.Image else if (f.extension.lowercase().startsWith("htm")) Icons.Outlined.Language else Icons.Outlined.Description, null, tint = cs.onSurfaceVariant)
+                    Icon(if (isPicture(f)) Lucide.Image else if (f.extension.lowercase().startsWith("htm")) Lucide.Language else Lucide.Description, null, tint = cs.onSurfaceVariant)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(f.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge, maxLines = if (all) 2 else 1, overflow = TextOverflow.Ellipsis)
@@ -182,7 +175,7 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     SaveButton(f, cs.onSurfaceVariant)
-                    IconButton(onClick = { scope.launch { ctx.share(f) } }) { Icon(Icons.Outlined.Share, "Share ${f.name}", tint = cs.onSurfaceVariant) }
+                    IconButton(onClick = { scope.launch { ctx.share(f) } }) { Icon(Lucide.Share, "Share ${f.name}", tint = cs.onSurfaceVariant) }
                 }
             }
         }
@@ -208,7 +201,7 @@ internal fun WebPage(dir: File, name: String, onBack: () -> Unit) {
     BackHandler { back() }
     Scaffold(topBar = {
         TopAppBar(title = { Text(name.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Lucide.ArrowBack, "Back") } })
     }) { pad ->
         AndroidView(modifier = Modifier.fillMaxSize().padding(pad), factory = { ctx ->
             WebView(ctx).apply {

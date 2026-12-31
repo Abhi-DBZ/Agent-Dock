@@ -26,17 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -161,7 +151,7 @@ fun TerminalScreen(session: Session, onSwitch: (Session) -> Unit, onBack: () -> 
     }
 
     links?.let { list ->
-        AlertDialog(
+        PopUp(
             onDismissRequest = { links = null },
             title = { Text(if (list.isEmpty()) "No links on screen" else "Open a link") },
             text = {
@@ -186,18 +176,18 @@ private fun TopRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        IconButton(onClick = onBack) { Icon(Lucide.ArrowBack, "Back") }
         Text(session.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        IconButton(onClick = onLinks) { Icon(Icons.Outlined.Link, "Links on screen") }
+        IconButton(onClick = onLinks) { Icon(Lucide.Link, "Links on screen") }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }) {
+            IconButton(onClick = { menu = true }) { Icon(Lucide.MoreVert, "More") }
+            Menu(menu, { menu = false }) {
                 if (session.kind == Kind.CLAUDE) {
-                    DropdownMenuItem({ Text("New chat") }, { menu = false; onNew() })
-                    DropdownMenuItem({ Text("Past chats") }, { menu = false; onPast() })
-                    DropdownMenuItem({ Text("Open terminal") }, { menu = false; onShell() })
+                    MenuRow(null, "New chat") { menu = false; onNew() }
+                    MenuRow(null, "Past chats") { menu = false; onPast() }
+                    MenuRow(null, "Open terminal") { menu = false; onShell() }
                 }
-                DropdownMenuItem({ Text(if (ended) "Close" else "Stop") }, { menu = false; onStop() })
+                MenuRow(null, if (ended) "Close" else "Stop") { menu = false; onStop() }
             }
         }
     }
@@ -231,7 +221,7 @@ private fun EndedBar(session: Session, onBack: () -> Unit, onAgain: () -> Unit) 
 private fun WriteBox(text: String, onText: (String) -> Unit, onSend: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(text, onText, Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 6, shape = RoundedCornerShape(20.dp))
-        IconButton(onClick = onSend, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Outlined.Send, "Send") }
+        IconButton(onClick = onSend, enabled = text.isNotBlank()) { Icon(Lucide.Send, "Send") }
     }
 }
 
@@ -254,8 +244,8 @@ private fun KeyBar(view: TerminalView, term: TerminalSession, keys: Keys, writin
             Key("\u2190") { arrow(KeyEvent.KEYCODE_DPAD_LEFT) }
             Key("\u2193") { arrow(KeyEvent.KEYCODE_DPAD_DOWN) }
             Key("\u2192") { arrow(KeyEvent.KEYCODE_DPAD_RIGHT) }
-            KeyBox(writing, onWrite) { Icon(Icons.Outlined.EditNote, "Message box") }
-            KeyBox(false, { view.requestFocus(); toggleKeyboard(ctx) }) { Icon(Icons.Outlined.Keyboard, "Keyboard") }
+            KeyBox(writing, onWrite) { Icon(Lucide.EditNote, "Message box") }
+            KeyBox(false, { view.requestFocus(); toggleKeyboard(ctx) }) { Icon(Lucide.Keyboard, "Keyboard") }
         }
     }
 }
