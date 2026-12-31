@@ -528,17 +528,95 @@ class ChatTest {
         assertEquals("Cake\n\nYou:\n[1 picture]\nHow?\n\nClaude:\nLike **this**\n\nEnjoy\n", t)
     }
 
-    @Test fun readsAnswersAloud() {
+    @Test fun saysAnswersInSentences() {
         val text = "# Done \u2705\n\nI changed `/root/projects/a/main.kt` and **two** more, see https://x.com/a.\n\n- one\n- two\n\n```\nval a = 1\n```\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |"
-        assertEquals(listOf("Done", "I changed main.kt and two more, see a link.", "one", "two", "There is some code in the chat.", "There is a table in the chat."), Spoken.of(text))
-        assertEquals(listOf("Short."), Spoken.of("Short.", whole = false))
-        val long = "Word ".repeat(50).trim()
-        assertEquals(listOf(long, "The rest is in the chat."), Spoken.of("$long\n\nMore\n\nAnd more", whole = false))
-        assertTrue(Spoken.of("a".repeat(9000)).all { it.length <= 4000 })
+        assertEquals(listOf("Done", "I changed main.kt and two more, see a link.", "one", "two", "There is some code in the chat.", "There is a table in the chat."), Spoken.sentences(text))
+        assertEquals(listOf("Yes. That works on every phone.", "Shall I push it?"), Spoken.sentences("Yes. That works on every phone. Shall I push it?"))
+        assertTrue(Spoken.sentences("word ".repeat(400)).all { it.length <= 280 }); assertEquals(400, Spoken.sentences("word ".repeat(400)).sumOf { it.split(' ').size })
+        // Whatever arrives, what was said already never changes.
+        val long = "Let me check the build first. It takes a moment!\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAll **tests passed**. The file is `a.kt`. Good?"
+        var before = emptyList<String>()
+        for (n in 1..long.length) {
+            val now = Spoken.sentences(long.take(n), live = true)
+            assertEquals("after $n letters", before, now.take(before.size)); before = now
+        }
+        assertEquals(before, Spoken.sentences(long).take(before.size)); assertEquals("Let me check the build first.", before.first())
+    }
+
+    @Test fun readsOnlyWhatIsNew() {
         val asked = UserItem("1", "Hi")
-        assertEquals("It works", Spoken.answer(listOf(TextItem("0", "Old"), asked, TextItem("2", "Let me look"), TextItem("3", "It works"), UserItem("4", "Next", queued = true))))
-        assertEquals("No connection", Spoken.answer(listOf(TextItem("0", "Old"), asked, NoticeItem("2", "No connection", error = true))))
-        assertEquals("", Spoken.answer(listOf(TextItem("0", "Old"), asked, NoticeItem("2", "Stopped"))))
+        val old = listOf(TextItem("0", "Old answer."), asked)
+        val r = Spoken.Reader(old)
+        assertEquals(emptyList<String>(), r.next(old + TextItem("2", "Let me look at", live = true)))
+        assertEquals(listOf("Let me look at the file first."), r.next(old + TextItem("2", "Let me look at the file first. It", live = true)))
+        val now = old + TextItem("2", "Let me look at the file first. It is short.")
+        assertEquals(listOf("It is short."), r.next(now)); assertEquals(emptyList<String>(), r.next(now))
+        assertEquals(listOf("No connection"), r.next(now + NoticeItem("3", "No connection", error = true) + NoticeItem("4", "Stopped")))
+        val cut = now + TextItem("5", "A long story that begins", live = true)
+        r.next(cut); r.silence(cut)
+        assertEquals("the rest of an answer that was interrupted stays unread", emptyList<String>(), r.next(now + TextItem("5", "A long story that begins here. And goes on.")))
+        val part = Spoken.Reader(emptyList()) { false }
+        val many = (1..9).joinToString(" ") { "This is sentence number $it of the long answer." }
+        assertEquals("The rest is in the chat.", part.next(listOf(TextItem("6", many))).also { assertTrue(it.size in 4..7) }.last())
+        assertEquals(emptyList<String>(), part.next(listOf(TextItem("7", many)))); part.turn()
+        assertTrue(part.next(listOf(TextItem("8", many))).size > 1)
+    }
+
+    @Test fun tellsAnInterruptionFromAnEcho() {
+        val saying = "The build passed, and the new version is ready to install."
+        assertTrue(Spoken.echo("the build passed and the new", saying)); assertTrue(Spoken.echo("Version is ready.", saying))
+        assertFalse(Spoken.echo("Wait, not the build", saying)); assertFalse(Spoken.echo("", saying))
+        assertTrue(Spoken.interrupts("Stop.")); assertTrue(Spoken.interrupts("use the blue")); assertFalse(Spoken.interrupts("Hmm.")); assertFalse(Spoken.interrupts("The.")); assertFalse(Spoken.interrupts("uh, mm"))
+        assertTrue(Spoken.onlyStop("Um, stop!")); assertTrue(Spoken.onlyStop("That's enough.")); assertFalse(Spoken.onlyStop("Stop the server"))
+        fun m(t: String) = JSONObject().put("message", JSONObject().put("content", t))
+        assertEquals("Hello" to 0, ChatLog.typed(m("Hello\n\n" + Spoken.TAG)))
+    }
+
+    @Test fun waitsUntilSomebodyIsFinished() {
+        var patience = 1000
+        val ear = com.agentdock.app.ui.Ear(piece = 100) { patience }
+        fun hear(vararg v: Double) = v.map { ear.take(it.toFloat()).name }
+        assertEquals("a short knock is no voice", listOf("NONE", "NONE", "NONE"), hear(0.9, 0.0, 0.9))
+        assertEquals(listOf("START", "NONE", "NONE"), hear(0.9, 0.9, 0.4))
+        assertEquals(listOf("NONE", "NONE", "NONE", "NONE", "PAUSE", "NONE"), hear(0.1, 0.1, 0.1, 0.1, 0.1, 0.1))
+        assertEquals("going on after a pause", listOf("NONE"), hear(0.6)); assertTrue(ear.speaking)
+        assertEquals("END", hear(*DoubleArray(10)).last()); assertFalse(ear.speaking)
+        patience = 100; hear(0.9, 0.9)
+        assertEquals("never shorter than a breath", "END", hear(*DoubleArray(6)).also { assertEquals(1, it.count { t -> t == "END" }) }.last())
+    }
+
+    @Test fun getsTheVoiceFiles() {
+        val dir = java.nio.file.Files.createTempDirectory("voice").toFile()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+        try {
+            val packed = java.io.ByteArrayOutputStream()
+            org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream(packed).use { z ->
+                val w = com.agentdock.app.linux.Tar.Writer(z)
+                for ((n, t) in listOf("m/README.md" to "no", "m/a.onnx" to "x".repeat(70_000), "m/../../b.bin" to "b")) w.add(n, '0', 420, 0, t.length.toLong(), body = t.byteInputStream())
+                w.end()
+            }
+            val all = packed.toByteArray()
+            com.agentdock.app.data.VoiceFiles.unpack(all.inputStream(), listOf("a.onnx", "b.bin"), dir)
+            assertEquals(setOf("a.onnx", "b.bin"), dir.list()!!.toSet()); assertEquals(70_000L, File(dir, "a.onnx").length())
+            assertTrue(runCatching { com.agentdock.app.data.VoiceFiles.unpack(all.inputStream(), listOf("c"), dir) }.isFailure)
+            // Goes on where it stopped, and doesn't take a damaged file.
+            val asked = ArrayList<Long>()
+            var cutOff = true
+            val files = com.agentdock.app.data.VoiceFiles(dir, scope) { _, from -> asked += from
+                object : java.net.HttpURLConnection(java.net.URL("https://example.com")) {
+                    override fun getResponseCode() = if (from > 0) 206 else 200
+                    override fun getInputStream() = (if (cutOff) all.copyOf(100) else all.copyOfRange(from.toInt(), all.size)).inputStream()
+                    override fun connect() = Unit; override fun disconnect() = Unit; override fun usingProxy() = false
+                }
+            }
+            val sum = java.security.MessageDigest.getInstance("SHA-256").digest(all).joinToString("") { "%02x".format(it) }
+            val to = File(dir, "x.tar.bz2")
+            fun load(sha: String) = runCatching { files.load(com.agentdock.app.data.VoiceFiles.Source("u", all.size.toLong(), sha), to) {} }
+            assertTrue(load(sum).isFailure); cutOff = false
+            assertTrue(load(sum).isSuccess); assertEquals(listOf(0L, 100L), asked); assertTrue(all.contentEquals(to.readBytes()))
+            to.delete(); assertTrue(load("0").isFailure); assertFalse(to.exists())
+            assertTrue(com.agentdock.app.data.VoiceFiles.SOURCES.all { it.sha256.length == 64 && it.url.startsWith("https://github.com/k2-fsa/") })
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun pagesSeeOnlyTheirFolder() {

@@ -134,7 +134,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
             "/root/.local/bin/claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", s.mode,
             "--replay-user-messages", "--append-system-prompt",
-            Chats.ABOUT_THIS_CHAT + moved?.let { (from, to) -> " This chat was moved into a project: files that were in $from are now in $to." }.orEmpty(),
+            Chats.ABOUT_THIS_CHAT + Spoken.ABOUT + moved?.let { (from, to) -> " This chat was moved into a project: files that were in $from are now in $to." }.orEmpty(),
         )
         if (s.model != "default") args += listOf("--model", s.model)
         args += if (file.isFile) listOf("--resume", id) else listOf("--session-id", id)
@@ -216,8 +216,8 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
     private fun control(kind: String) = JSONObject().put("type", "control_request").put("request_id", UUID.randomUUID().toString())
         .put("request", JSONObject().put("subtype", kind))
 
-    /** [photos] are JPEG files as bytes. */
-    fun send(text: String, photos: List<ByteArray>) {
+    /** [photos] are JPEG files as bytes. [spoken]: said in a conversation, so Claude answers like in one. */
+    fun send(text: String, photos: List<ByteArray>, spoken: Boolean = false) {
         val uuid = UUID.randomUUID().toString()
         val coded = photos.map { java.util.Base64.getEncoder().encodeToString(it) }
         val item = change { user(text.trim(), photos.size, coded.mapNotNull(owner.linux::keepPicture), uuid) }
@@ -227,7 +227,7 @@ class Chat(val project: String, val id: String, private val owner: Chats) {
                 content.put(JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64")
                     .put("media_type", "image/jpeg").put("data", it)))
             }
-            if (text.isNotBlank()) content.put(JSONObject().put("type", "text").put("text", text.trim()))
+            if (text.isNotBlank()) content.put(JSONObject().put("type", "text").put("text", text.trim() + if (spoken) "\n\n" + Spoken.TAG else ""))
             if (item.queued) waiting[item.key] = content
             post(message(item, content))
         }

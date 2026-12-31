@@ -38,6 +38,7 @@ import java.util.Properties
 class AgentApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val settings by lazy { Settings(this) }
+    val voiceFiles by lazy { com.agentdock.app.data.VoiceFiles(this, scope) }
     val updates by lazy { Updates(this, scope, version()) }
     val linux by lazy { Linux(this, scope) { settings.phoneFiles.value && hasPhoneFiles() } }
     val sessions by lazy {

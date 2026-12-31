@@ -871,28 +871,46 @@ class ScreensTest : PhoneTest() {
         System.getenv("SHOTS")?.let { d -> pages.forEachIndexed { i, p -> File(d, "43-page$i.png").outputStream().use { o -> p.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
     }
 
-    /** Says [lines] one after another, then nothing more. What it is told to read, it reads until it is stopped. */
-    private class FakeSpeech(vararg lines: String) : com.agentdock.app.ui.Speech {
+    /** Says [lines] one after another, the later ones only once Claude talks, then nothing more. What it is told to read, it reads until it is stopped. */
+    private class FakeSpeech(vararg lines: String, override val both: Boolean = false) : com.agentdock.app.ui.Speech {
         private val lines = ArrayDeque(lines.toList())
+        private var first = true
         val read = java.util.Collections.synchronizedList(ArrayList<String>())
-        override suspend fun listen(heard: (String) -> Unit, loud: (Float) -> Unit): String { val l = lines.removeFirstOrNull() ?: kotlinx.coroutines.awaitCancellation(); heard(l); loud(0.5f); return l }
-        override suspend fun speak(pieces: List<String>, at: (Int) -> Unit) { read += pieces; at(0); kotlinx.coroutines.awaitCancellation() }
+        override suspend fun listen(heard: (String) -> Unit, loud: (Float) -> Unit): String {
+            if (lines.isEmpty()) kotlinx.coroutines.awaitCancellation()
+            while (!first && "Done" !in read) kotlinx.coroutines.delay(20)
+            first = false
+            val l = lines.removeFirst()
+            heard(l); loud(0.5f)
+            return l
+        }
+        override suspend fun make(text: String): Any = text
+        override suspend fun play(clip: Any) { read += clip as String; kotlinx.coroutines.awaitCancellation() }
         override suspend fun voices() = listOf("en-a" to "Voice 1, India", "en-b" to "Voice 2, India")
         override fun close() = Unit
     }
 
-    @Test fun talksWithClaude() {
+    private fun talking(speech: FakeSpeech, then: () -> Unit) {
         val usual = com.agentdock.app.ui.speechOf
-        val speech = FakeSpeech("Save a hello file")
         com.agentdock.app.ui.speechOf = { speech }
         try {
             org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
             shows("What should we work on?")
             rule.onNodeWithContentDescription("Talk with Claude").performClick()
+            shows("Talk like in the Claude app"); picture("59-voice-offer")
+            rule.onNodeWithText("Use the phone's voice").performClick()
+            then()
+        } finally { com.agentdock.app.ui.speechOf = usual }
+    }
+
+    @Test fun talksWithClaude() {
+        val speech = FakeSpeech("Save a hello file")
+        talking(speech) {
             shows("Save hello.txt?"); shows("Waiting for you"); picture("60-voice-ask")
+            rule.waitUntil(5_000) { "Save hello.txt?" in speech.read }
             rule.onNodeWithText("Allow once").performClick()
             shows("Speaking"); picture("61-voice-speaking")
-            assertEquals(listOf("Save hello.txt?", "Done"), speech.read.toList())
+            rule.waitUntil(5_000) { speech.read.lastOrNull() == "Done" }
             rule.onNodeWithContentDescription("Stop talking").performClick()
             shows("Listening"); picture("62-voice-listening")
             rule.onNodeWithContentDescription("Mute").performClick()
@@ -901,10 +919,21 @@ class ScreensTest : PhoneTest() {
             shows("Listening")
             rule.onNodeWithContentDescription("End").performClick()
             gone("Listening"); shows("Save a hello file")
+            assertTrue("nobody sees the mark for spoken messages", rule.onAllNodesWithText("spoken", substring = true).fetchSemanticsNodes().isEmpty())
             rule.onNodeWithContentDescription("Talk with Claude").assertExists()
             rule.onNode(hasSetTextAction()).performTextInput("x")
             rule.onNodeWithContentDescription("Send").assertExists()
-        } finally { com.agentdock.app.ui.speechOf = usual }
+        }
+    }
+
+    @Test fun interruptsClaudeBySpeaking() {
+        val speech = FakeSpeech("Save a hello file", "Wait, call it bye", both = true)
+        talking(speech) {
+            shows("Save hello.txt?"); rule.onNodeWithText("Allow once").performClick()
+            rule.waitUntil(10_000) { "Done" in speech.read }
+            rule.waitUntil(10_000) { app.chat!!.state.value.items.filterIsInstance<com.agentdock.app.chat.UserItem>().map { it.text } == listOf("Save a hello file", "Wait, call it bye") }
+            shows("Working"); shows("Wait, call it bye"); picture("64-voice-interrupted")
+        }
     }
 
     @Test fun choosesAVoice() {
@@ -914,7 +943,7 @@ class ScreensTest : PhoneTest() {
         try {
             menu("Settings")
             shows("Same as the phone, Normal speed"); rule.onNodeWithText("Same as the phone, Normal speed").performClick()
-            shows("Language you speak"); picture("64-voice-settings")
+            shows("Language you speak"); picture("65-voice-settings")
             rule.onNodeWithText("Claude's voice").performClick()
             shows("Voice 2, India"); rule.onNodeWithText("Voice 2, India").performClick()
             rule.waitUntil(5_000) { speech.read.isNotEmpty() }
@@ -924,6 +953,9 @@ class ScreensTest : PhoneTest() {
             assertEquals(150, app.settings.voiceSpeed.value)
             rule.onNodeWithText("Listen again by itself").performClick(); rule.waitForIdle()
             assertFalse(app.settings.voiceAgain.value)
+            rule.onNodeWithText("Send after a pause of").performClick(); shows("5 seconds"); rule.onNodeWithText("5 seconds").performClick()
+            assertEquals(5000, app.settings.voicePause.value)
+            rule.onNodeWithText("Natural voice").performClick(); shows("Download"); rule.onNodeWithText("Not now").performClick(); rule.waitForIdle()
             app.settings.setVoiceLanguage("hi-IN")
             assertEquals("another language starts with its own voice", "", app.settings.voice.value)
         } finally { com.agentdock.app.ui.speechOf = usual }

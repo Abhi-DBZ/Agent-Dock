@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.agentdock.app.chat.Chats
 import com.agentdock.app.chat.Photo
 import com.agentdock.app.data.LastRun
@@ -122,16 +123,17 @@ class ControlTest : PhoneTest() {
         assertTrue(a.getString("Which database should the budget app use?").contains("skipped")); assertEquals("Only me", a.getString("Who will use the app?"))
     }
 
-    @Test fun canAlwaysBeStopped() {
+    @Test fun stopsOnlyWhenNothingIsTyped() {
         script = start + line("assistant", JSONObject().put("type", "tool_use").put("id", "t1").put("name", "Bash").put("input", command("./gradlew build", "Build the app")))
         send("Build the app")
         fun stops() = rule.onAllNodesWithContentDescription("Stop").fetchSemanticsNodes().size
         rule.waitUntil(10_000) { stops() == 1 }
         rule.onNode(hasSetTextAction()).performTextInput("Also bump the version"); rule.waitForIdle(); both("c7-stop")
-        assertEquals(1, stops()); rule.onNodeWithContentDescription("Send").assertExists()
+        assertEquals("the button only sends while somebody writes", 0, stops()); rule.onNodeWithContentDescription("Send").assertExists()
+        rule.onNode(hasSetTextAction()).performTextReplacement(""); rule.waitForIdle(); assertEquals(1, stops())
+        rule.mainClock.advanceTimeBy(1_500)
         rule.onNodeWithContentDescription("Stop").performClick()
         rule.waitUntil(5_000) { fakes.flatMap { it.heard }.any { it.optJSONObject("request")?.optString("subtype") == "interrupt" } }
-        assertEquals("what was typed stays", "Also bump the version", app.chat!!.draft)
         assertTrue(app.needsPower())
     }
 

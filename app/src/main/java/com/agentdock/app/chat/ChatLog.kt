@@ -497,7 +497,7 @@ class ChatLog(private val prefix: String = "", private val keep: (String) -> Str
             val text = if (c is String) c else blocks.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text") }
             val photos = blocks.count { it.str("type") == "image" }
             COMMAND.find(text)?.let { return "/" + it.groupValues[1].trim().removePrefix("/") to 0 }
-            val t = text.trim()
+            val t = text.trim().removeSuffix(Spoken.TAG).trim()
             if (t.startsWith("<") && Regex("^<[a-z-]+>").containsMatchIn(t) || t.startsWith(INTERRUPTED)) return null
             return if (t.isEmpty() && photos == 0) null else t to photos
         }

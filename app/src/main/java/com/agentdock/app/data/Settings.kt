@@ -72,6 +72,14 @@ class Settings(context: Context) {
     val voiceSpeed: StateFlow<Int> = _voiceSpeed
     /** Listen again by itself after each answer. */
     val voiceAgain: StateFlow<Boolean> = _voiceAgain
+    private val _voicePause = int("voicePause", 1800)
+    /** How long the user has to be silent, in milliseconds, before what was said is sent. */
+    val voicePause: StateFlow<Int> = _voicePause
+    fun setVoicePause(v: Int) { _voicePause.value = v; put("voicePause", v) }
+    /** The app's own voice was offered, and the user wanted the phone's. */
+    var voiceOffered: Boolean
+        get() = prefs.getBoolean("voiceOffered", false)
+        set(v) = put("voiceOffered", v)
     /** Read answers to the end, not only their first part. */
     val voiceWhole: StateFlow<Boolean> = _voiceWhole
     /** The voice belongs to its language, so that starts over. */

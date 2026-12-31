@@ -37,6 +37,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -161,6 +163,7 @@ import com.agentdock.app.chat.UserItem
 import com.agentdock.app.chat.Wait
 import com.agentdock.app.chat.Words
 import com.agentdock.app.data.Settings
+import com.agentdock.app.data.VoiceFiles
 import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.semantics.contentDescription
@@ -206,6 +209,9 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     var held by remember { mutableStateOf<Item?>(null) }
     /** A spoken conversation is on. */
     var talking by remember(chat) { mutableStateOf(false) }
+    /** The app's own voice is offered before the first conversation, and as long as it is being downloaded. */
+    var offering by remember(chat) { mutableStateOf(false) }
+    fun offers() = english(app.settings) && !app.voiceFiles.ready && (!app.settings.voiceOffered || app.voiceFiles.state.value !is VoiceFiles.State.None)
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) { keyboard?.hide(); talking = true }
         else Toast.makeText(app, "Talking needs the microphone. You can allow it in the phone's settings for AgentDock.", Toast.LENGTH_LONG).show()
@@ -305,13 +311,15 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
         val aside = !talking && state.asks.firstOrNull()?.isQuestion == true
         val focus = LocalFocusManager.current
         LaunchedEffect(aside) { if (aside) focus.clearFocus() }
-        Box(if (aside) Modifier.layout { m, c -> m.measure(c); layout(0, 0) {} } else Modifier) { Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop, insert, onInserted = { insert = null }, onPrompts = { sheet = "prompts" }, onTalk = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { text, photos ->
+        Box(if (aside) Modifier.layout { m, c -> m.measure(c); layout(0, 0) {} } else Modifier) { Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop, insert, onInserted = { insert = null }, onPrompts = { sheet = "prompts" }, onTalk = { if (offers()) offering = true else askMic.launch(Manifest.permission.RECORD_AUDIO) }) { text, photos ->
             chat.send(text, photos.map { it.jpeg })
             scope.launch { list.scrollToItem(0) }
         } }
     }
 
     if (talking) VoicePage(chat, name) { talking = false }
+    fun talk() { offering = false; askMic.launch(Manifest.permission.RECORD_AUDIO) }
+    if (offering) PackDialog("Use the phone's voice", onLater = { app.settings.voiceOffered = true; talk() }, onClose = { offering = false }) { talk() }
     held?.let { item -> MessageSheet(item, onDismiss = { held = null }) { insert = it; typing.requestFocus(); keyboard?.show() } }
     when (sheet) {
         "files" -> FilesSheet(chat, all = start) { sheet = "" }
@@ -958,7 +966,7 @@ private fun clipboardHasImage(ctx: Context) = ctx.getSystemService(ClipboardMana
 private fun clipboardImages(ctx: Context): List<Uri> = ctx.getSystemService(ClipboardManager::class.java).primaryClip
     ?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } }.orEmpty()
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMode: () -> Unit, onModel: () -> Unit, onEffort: () -> Unit, onStop: () -> Unit,
                      insert: String?, onInserted: () -> Unit, onPrompts: () -> Unit, onTalk: () -> Unit, onSend: (String, List<Photo>) -> Unit) {
@@ -976,6 +984,9 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
     LaunchedEffect(text, photos, files) { delay(400); chat.keepDraftSoon() }
     DisposableEffect(chat) { onDispose { chat.keepDraftSoon() } }
     LaunchedEffect(insert) { if (insert != null) { field.setTextAndPlaceCursorAtEnd(if (field.text.isBlank()) insert else "${field.text.trimEnd()}\n$insert"); onInserted() } }
+    /** Stop comes to where Send was, so for a moment a second tap does nothing. */
+    var justSent by remember { mutableStateOf(false) }
+    LaunchedEffect(justSent) { if (justSent) { delay(1000); justSent = false } }
     var adding by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     // How many batches are still being read; the message waits for them.
@@ -1127,17 +1138,16 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                             )
                         }
                     }
-                    // While Claude works, Stop is always there. With something typed it takes the microphone's place.
-                    if (state.busy && ready) FilledTonalIconButton(onClick = onStop, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) { Icon(Lucide.Stop, "Stop") }
-                    else IconButton(onClick = { speak() }) { Icon(Lucide.Mic, "Speak", tint = cs.onSurfaceVariant) }
-                    // With nothing to send it stops Claude, or starts a spoken conversation.
-                    val idle = !ready && coming == 0
-                    val stops = state.busy && !ready
+                    IconButton(onClick = { speak() }) { Icon(Lucide.Mic, "Speak", tint = cs.onSurfaceVariant) }
+                    // With nothing to send it stops Claude, or starts a spoken conversation. Never while somebody writes: then it only sends.
+                    val writing = ready || coming > 0 || WindowInsets.isImeVisible
+                    val idle = !writing && !state.busy
+                    val stops = state.busy && !writing
                     FilledIconButton(onClick = if (stops) onStop else if (idle) onTalk else ({
                         val p = photos
                         val all = if (files.isEmpty()) text else (text.trim() + "\n\nAttached files:\n" + files.joinToString("\n") { "- $it" }).trim()
-                        field.clearText(); photos = emptyList(); files = emptyList(); onSend(all, p)
-                    }), enabled = stops || coming == 0) {
+                        field.clearText(); photos = emptyList(); files = emptyList(); justSent = true; onSend(all, p)
+                    }), enabled = if (stops) !justSent else idle || ready && coming == 0) {
                         Crossfade(if (stops) "Stop" else if (idle) "Talk with Claude" else "Send", animationSpec = tween(160), label = "send") {
                             Icon(when (it) { "Stop" -> Lucide.Stop; "Send" -> Lucide.ArrowUpward; else -> Lucide.Voice }, it)
                         }

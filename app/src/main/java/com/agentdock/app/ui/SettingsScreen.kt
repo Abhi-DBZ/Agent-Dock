@@ -49,6 +49,7 @@ import com.agentdock.app.app
 import com.agentdock.app.data.Backup
 import com.agentdock.app.data.Settings
 import com.agentdock.app.data.Update
+import com.agentdock.app.data.VoiceFiles
 import com.agentdock.app.linux.Part
 import com.agentdock.app.linux.Session
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,8 @@ private const val ABOUT = "About and updates"
 /** What takes up the space, a page behind [STORAGE]. */
 private const val FILES = "Storage"
 
+private val PAUSES = listOf(1000, 1800, 3000, 5000)
+private fun pauseName(ms: Int) = when (ms) { 1000 -> "1 second"; 1800 -> "2 seconds"; else -> "${ms / 1000} seconds" }
 private val SPEEDS = listOf(80 to "Slow", 100 to "Normal", 125 to "Fast", 150 to "Very fast")
 private val LANGUAGES = listOf("", "en-US", "en-GB", "en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "pa-IN", "ta-IN", "te-IN", "ur-IN", "ar-EG", "de-DE", "es-ES", "es-MX",
     "fr-FR", "id-ID", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR", "ru-RU", "tr-TR", "uk-UA", "vi-VN", "zh-CN")
@@ -98,6 +101,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     val phoneFiles by s.phoneFiles.collectAsState()
     val voiceLanguage by s.voiceLanguage.collectAsState()
     val voiceLabel by s.voiceLabel.collectAsState()
+    val voiceId by s.voice.collectAsState()
+    val voicePause by s.voicePause.collectAsState()
+    val pack by app.voiceFiles.state.collectAsState()
+    val ownVoice = remember(pack, voiceLanguage) { pack == VoiceFiles.State.Ready && english(s) }
     val voiceSpeed by s.voiceSpeed.collectAsState()
     val voiceAgain by s.voiceAgain.collectAsState()
     val voiceWhole by s.voiceWhole.collectAsState()
@@ -157,9 +164,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 item(Lucide.SystemUpdate, "Update Claude Code", "Get its newest version") { onOpen(app.sessions.update()) }
             }
             VOICE -> {
-                item(Lucide.Language, "Language you speak", "Your phone's own speech recognition listens", value = languageName(voiceLanguage), find = "microphone talk conversation") { dialog = "language" }
-                item(Lucide.Speaker, "Claude's voice", null, value = voiceLabel.ifEmpty { "The phone's own" }, find = "speak sound talk read aloud") { dialog = "voice" }
+                item(Lucide.Voice, "Natural voice", if (pack == VoiceFiles.State.Ready) (if (ownVoice) "Works on your phone. Tap to remove it" else "Only for English, so it is not used now") else "Speak to interrupt, and a better voice. For English", find = "download engine interrupt",
+                    value = when (val p = pack) {
+                        VoiceFiles.State.Ready -> "On"; is VoiceFiles.State.Loading -> "Downloading, ${(p.part * 100).toInt()} %"; VoiceFiles.State.Unpacking -> "Unpacking"; is VoiceFiles.State.Failed -> "Not finished"; else -> "${VoiceFiles.SIZE / 1_000_000} MB"
+                    }) { dialog = if (pack == VoiceFiles.State.Ready) "unpack" else "pack" }
+                item(Lucide.Language, "Language you speak", if (ownVoice) null else "Your phone's own speech recognition listens", value = languageName(voiceLanguage), find = "microphone talk conversation") { dialog = "language" }
+                item(Lucide.Speaker, "Claude's voice", null, value = voiceLabel.takeIf { it.isNotEmpty() && voiceId.startsWith(OwnSpeech.OWN) == ownVoice } ?: if (ownVoice) OwnSpeech.VOICES[0].second else "The phone's own", find = "speak sound talk read aloud") { dialog = "voice" }
                 item(Lucide.Speed, "Speaking speed", null, value = speed, find = "voice fast slow") { dialog = "speed" }
+                item(Lucide.Schedule, "Send after a pause of", "Longer gives you time to think", value = pauseName(voicePause), find = "voice silence wait early") { dialog = "pause" }
                 toggle(Lucide.Repeat, "Listen again by itself", "After each answer. When off, tap to talk", voiceAgain, find = "voice conversation") { s.setVoiceAgain(it) }
                 toggle(Lucide.Description, "Read the whole answer", "When off, only the first part is read aloud", voiceWhole, find = "voice speak") { s.setVoiceWhole(it) }
             }
@@ -260,6 +272,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         "theme" -> ChoiceDialog("Theme", listOf(Settings.MODE_SYSTEM to "Follow system", Settings.MODE_LIGHT to "Light", Settings.MODE_DARK to "Dark"),
             selected = mode, onDismiss = { dialog = "" }) { s.setThemeMode(it); dialog = "" }
         "language" -> ChoiceDialog("Language you speak", LANGUAGES.mapIndexed { i, l -> i to languageName(l) }, selected = LANGUAGES.indexOf(voiceLanguage), onDismiss = { dialog = "" }) { s.setVoiceLanguage(LANGUAGES[it]); dialog = "" }
+        "pause" -> ChoiceDialog("Send after a pause of", PAUSES.map { it to pauseName(it) }, selected = voicePause, onDismiss = { dialog = "" }) { s.setVoicePause(it); dialog = "" }
+        "pack" -> PackDialog("Not now", onLater = { dialog = "" }, onClose = { dialog = "" }) { dialog = "" }
+        "unpack" -> PopUp(
+            onDismissRequest = { dialog = "" }, title = { Text("Remove the natural voice?") },
+            text = { Text("Conversations then use your phone's own voice again. You can download it again at any time.") },
+            confirmButton = { TextButton(onClick = { dialog = ""; app.voiceFiles.remove() }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } },
+        )
         "voice" -> VoiceDialog { dialog = "" }
         "speed" -> ChoiceDialog("Speaking speed", SPEEDS, selected = voiceSpeed, onDismiss = { dialog = "" }) { s.setVoiceSpeed(it); dialog = "" }
         "direction" -> ChoiceDialog("Screen direction", listOf(Settings.PORTRAIT to "Portrait", Settings.LANDSCAPE to "Landscape", Settings.TURNS to "Turn with phone"),
@@ -277,7 +297,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         "privacy" -> Info("Chats stay on this phone",
             "Remote Control and Artifacts are off, so chats don't appear in your Claude account. They are saved in this app's private storage. People who share your Claude account can't see them, but they can see " +
                 "that some of the usage limit was used.\n\nWhat you write is still sent to Anthropic to be answered. On a company plan, " +
-                "the plan's admins may have some access.\n\nWhen you talk, your phone's own speech recognition turns it into text, and may use the internet for that.\n\nUninstalling the app deletes the chats and projects.") { dialog = "" }
+                "the plan's admins may have some access.\n\nWhen you talk, the natural voice understands you on the phone itself. Without it, your phone's own speech recognition does that, and may use the internet.\n\nUninstalling the app deletes the chats and projects.") { dialog = "" }
         "about" -> Info("About",
             "AgentDock is not made by Anthropic. It runs Anthropic's own Claude Code inside Ubuntu, using proot (GPL 2.0, github.com/termux/proot), talloc (LGPL 3.0) and " +
                 "the terminal from Termux (Apache 2.0). Claude Code is downloaded from claude.ai during setup.") { dialog = "" }

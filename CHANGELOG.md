@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.22
+
+**Talking with Claude, made anew**
+
+- It no longer stops in between: it listens until you mute or end it, and goes on by itself after small errors
+- You can pause while you speak. Only after 2 seconds of silence it is sent; Settings > Voice has shorter and longer times
+- Claude starts to talk after its first sentence, says what it does while it works, and answers short, like in a conversation
+- New: a natural voice for English, downloaded once (237 MB). With it you interrupt Claude just by speaking, there is no beep, and your voice is understood on the phone itself
+- The better online voices of the phone are in the list, too
+
+**Fixed**
+
+- Stop can't be hit by accident any more: while the keyboard is open or something is typed, the button only sends, and right after sending it does nothing for a moment
+
 ## v0.21
 
 **Asking for permission**

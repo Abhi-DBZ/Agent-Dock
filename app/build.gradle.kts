@@ -20,8 +20,8 @@ android {
         // Must stay 28: from 29 on, Android refuses to run programs the app downloaded
         // (Linux, Claude Code). Same reason Termux stays on 28. Sideload only, not Play Store.
         targetSdk = 28
-        versionCode = 32
-        versionName = "0.21"
+        versionCode = 33
+        versionName = "0.22"
     }
 
     signingConfigs {
@@ -84,6 +84,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("com.materialkolor:material-kolor:4.1.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    // Listens and speaks in spoken conversations (OwnSpeech). Only published on GitHub, see settings.gradle.kts.
+    implementation("k2-fsa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
+    // Its files come as .tar.bz2, which Android can't unpack.
+    implementation("org.apache.commons:commons-compress:1.28.0")
     testImplementation("junit:junit:4.13.2")
     // Screens run on the PC in tests (ScreensTest).
     testImplementation("org.robolectric:robolectric:4.16")
