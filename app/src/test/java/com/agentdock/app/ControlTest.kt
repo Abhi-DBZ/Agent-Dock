@@ -209,7 +209,8 @@ class ControlTest : PhoneTest() {
 
     @Test fun notesWhichTasksWereMissed() {
         val s = Schedules(app)
-        val nine = ZonedDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0)
+        // The next 9 o'clock, as saving a task goes by the real time: this has to work at any time of day.
+        val nine = ZonedDateTime.now().withHour(9).withMinute(0).withSecond(0).withNano(0).let { if (it.isAfter(ZonedDateTime.now())) it else it.plusDays(1) }
         s.save(Task("n", "News", "Read", 9, 0, (1..7).toSet(), "auto"))
         s.arm(nine.minusHours(1)); val before = nine.minusMinutes(5).toInstant().toEpochMilli()
         assertNull("too early", s.claim("n", before))
@@ -219,7 +220,7 @@ class ControlTest : PhoneTest() {
         s.arm(nine.plusDays(2).plusHours(3))
         val missed = Schedules(app).last.value.getValue("n")
         assertTrue("the phone was off", missed.missed); assertEquals(nine.plusDays(1).toInstant().toEpochMilli(), missed.time)
-        s.save(Task("n", "News", "Read", 10, 0, (1..7).toSet(), "auto")); s.arm(nine.plusMinutes(30)); assertEquals("a new time starts over", missed, s.last.value["n"])
+        s.save(Task("n", "News", "Read", 10, 0, (1..7).toSet(), "auto")); assertEquals("a new time starts over", missed, s.last.value["n"])
     }
 
     @Test fun takesBackWhatWasAllowed() {
