@@ -23,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,10 +32,10 @@ import androidx.compose.ui.unit.dp
 /** The thin line around what floats over a page. On pitch black there is no shadow to set it apart. */
 private val edge: Color @Composable get() = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
 
-/** The menu behind a button: lighter than any bar under it. */
+/** The menu behind a button, in the grey of the message box. */
 @Composable
 internal fun Menu(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    DropdownMenu(open, onClose, Modifier.width(216.dp), shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, border = BorderStroke(1.dp, edge), content = content)
+    DropdownMenu(open, onClose, Modifier.width(216.dp), shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, edge), content = content)
 
 @Composable
 internal fun MenuRow(icon: ImageVector?, text: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface, height: Dp = 46.dp, onClick: () -> Unit) =
@@ -52,7 +51,6 @@ internal fun PopUp(
     onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: @Composable (() -> Unit)? = null,
     title: @Composable (() -> Unit)? = null, text: @Composable (() -> Unit)? = null,
 ) {
-    val cs = MaterialTheme.colorScheme
     AlertDialog(onDismissRequest, confirmButton, Modifier.border(1.dp, edge, AlertDialogDefaults.shape), dismissButton, title = title, text = text,
-        containerColor = lerp(cs.surfaceContainerHigh, cs.surfaceContainerHighest, 0.5f))
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
 }

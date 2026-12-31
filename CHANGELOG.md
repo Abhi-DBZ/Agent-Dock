@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.20.1
+
+- Menus and pop-ups are darker, in the same grey as the message box, so they fit the pitch black theme. The thin edge stays
+
 ## v0.20
 
 - Talk with Claude: the button in an empty message box starts a spoken conversation. Claude listens, works, reads the answer aloud and listens again. All of it is in the chat as text, too
