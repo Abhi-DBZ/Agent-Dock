@@ -225,7 +225,7 @@ internal fun VoiceDialog(onClose: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val all = voices
                 (listOf("" to "The phone's own") + all.orEmpty()).forEach { (id, label) ->
-                    val pick = { s.setVoice(id, if (id.isEmpty()) "" else label); tries++ }
+                    val pick: () -> Unit = { s.setVoice(id, if (id.isEmpty()) "" else label); tries++ }
                     Row(Modifier.fillMaxWidth().selectable(selected = id == chosen, onClick = pick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = id == chosen, onClick = pick)
                         Text(label, Modifier.padding(start = 8.dp))
