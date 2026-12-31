@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.20
+
+- Talk with Claude: the button in an empty message box starts a spoken conversation. Claude listens, works, reads the answer aloud and listens again. All of it is in the chat as text, too
+- Settings has a Voice page: the language you speak, Claude's voice and how fast it talks, whether it listens again by itself and whether it reads whole answers
+
 ## v0.19
 
 - New icons in the whole app: rounder, lighter and all from one set

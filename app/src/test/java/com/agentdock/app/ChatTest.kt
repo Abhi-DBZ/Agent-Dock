@@ -12,6 +12,7 @@ import com.agentdock.app.chat.ChatState
 import com.agentdock.app.chat.Ask
 import com.agentdock.app.chat.Markdown
 import com.agentdock.app.chat.NoticeItem
+import com.agentdock.app.chat.Spoken
 import com.agentdock.app.chat.Steps
 import com.agentdock.app.chat.TextItem
 import com.agentdock.app.chat.ThoughtItem
@@ -522,6 +523,19 @@ class ChatTest {
     @Test fun writesAChatAsText() {
         val t = com.agentdock.app.chat.ChatFile.text("Cake", listOf(UserItem("1", "How?", photos = 1), ToolItem("2", "Bash", JSONObject(), "x"), TextItem("3", "Like **this**"), TextItem("4", "Enjoy")))
         assertEquals("Cake\n\nYou:\n[1 picture]\nHow?\n\nClaude:\nLike **this**\n\nEnjoy\n", t)
+    }
+
+    @Test fun readsAnswersAloud() {
+        val text = "# Done \u2705\n\nI changed `/root/projects/a/main.kt` and **two** more, see https://x.com/a.\n\n- one\n- two\n\n```\nval a = 1\n```\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+        assertEquals(listOf("Done", "I changed main.kt and two more, see a link.", "one", "two", "There is some code in the chat.", "There is a table in the chat."), Spoken.of(text))
+        assertEquals(listOf("Short."), Spoken.of("Short.", whole = false))
+        val long = "Word ".repeat(50).trim()
+        assertEquals(listOf(long, "The rest is in the chat."), Spoken.of("$long\n\nMore\n\nAnd more", whole = false))
+        assertTrue(Spoken.of("a".repeat(9000)).all { it.length <= 4000 })
+        val asked = UserItem("1", "Hi")
+        assertEquals("It works", Spoken.answer(listOf(TextItem("0", "Old"), asked, TextItem("2", "Let me look"), TextItem("3", "It works"), UserItem("4", "Next", queued = true))))
+        assertEquals("No connection", Spoken.answer(listOf(TextItem("0", "Old"), asked, NoticeItem("2", "No connection", error = true))))
+        assertEquals("", Spoken.answer(listOf(TextItem("0", "Old"), asked, NoticeItem("2", "Stopped"))))
     }
 
     @Test fun pagesSeeOnlyTheirFolder() {

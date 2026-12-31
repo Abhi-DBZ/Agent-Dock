@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
 // The parts of the settings, by the name on their page.
 private const val LOOK = "Look"
 private const val CLAUDE = "Claude"
+private const val VOICE = "Voice"
 private const val GITHUB = "GitHub"
 private const val PRIVACY = "Privacy"
 private const val STORAGE = "Storage and backup"
@@ -64,6 +65,11 @@ private const val BATTERY = "Battery and screen"
 private const val ABOUT = "About and updates"
 /** What takes up the space, a page behind [STORAGE]. */
 private const val FILES = "Storage"
+
+private val SPEEDS = listOf(80 to "Slow", 100 to "Normal", 125 to "Fast", 150 to "Very fast")
+private val LANGUAGES = listOf("", "en-US", "en-GB", "en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "pa-IN", "ta-IN", "te-IN", "ur-IN", "ar-EG", "de-DE", "es-ES", "es-MX",
+    "fr-FR", "id-ID", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR", "ru-RU", "tr-TR", "uk-UA", "vi-VN", "zh-CN")
+private fun languageName(tag: String) = if (tag.isEmpty()) "Same as the phone" else java.util.Locale.forLanguageTag(tag).displayName
 
 private fun isBatteryFree(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
 
@@ -84,6 +90,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     val keepOn by s.keepOn.collectAsState()
     val lock by s.lock.collectAsState()
     val phoneFiles by s.phoneFiles.collectAsState()
+    val voiceLanguage by s.voiceLanguage.collectAsState()
+    val voiceLabel by s.voiceLabel.collectAsState()
+    val voiceSpeed by s.voiceSpeed.collectAsState()
+    val voiceAgain by s.voiceAgain.collectAsState()
+    val voiceWhole by s.voiceWhole.collectAsState()
+    val speed = SPEEDS.firstOrNull { it.first == voiceSpeed }?.second ?: "$voiceSpeed %"
     val update by app.updates.state.collectAsState()
     var showUpdate by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { app.updates.check(quiet = true) }
@@ -136,6 +148,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 item(Lucide.Login, "Sign in or switch account", "The Claude account this app uses", find = "login log out") { s.setLimits(emptyList()); onOpen(app.sessions.login()) } // Maybe another account, with limits of its own.
                 item(Lucide.Schedule, "Scheduled tasks", "Claude works at the times you set") { app.page = AgentApp.Page.Tasks }
                 item(Lucide.SystemUpdate, "Update Claude Code", "Get its newest version") { onOpen(app.sessions.update()) }
+            }
+            VOICE -> {
+                item(Lucide.Language, "Language you speak", "Your phone's own speech recognition listens", value = languageName(voiceLanguage), find = "microphone talk conversation") { dialog = "language" }
+                item(Lucide.Speaker, "Claude's voice", null, value = voiceLabel.ifEmpty { "The phone's own" }, find = "speak sound talk read aloud") { dialog = "voice" }
+                item(Lucide.Speed, "Speaking speed", null, value = speed, find = "voice fast slow") { dialog = "speed" }
+                toggle(Lucide.Repeat, "Listen again by itself", "After each answer. When off, tap to talk", voiceAgain, find = "voice conversation") { s.setVoiceAgain(it) }
+                toggle(Lucide.Description, "Read the whole answer", "When off, only the first part is read aloud", voiceWhole, find = "voice speak") { s.setVoiceWhole(it) }
             }
             GITHUB -> {
                 item(Lucide.CloudUpload, "Your account", null, value = login ?: "Not connected", find = "github token repository") { dialog = "github" }
@@ -196,7 +215,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             if (page.isEmpty()) Column(inside.verticalScroll(scroll).padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
                 SearchBar(query, "Search settings") { query = it }
                 if (query.isNotBlank()) {
-                    val found = listOf(LOOK, CLAUDE, GITHUB, PRIVACY, STORAGE, BATTERY, ABOUT).associateWith { p -> GroupScope().apply { fill(p) }.rows.filter { it.fits(query) } }.filterValues { it.isNotEmpty() }
+                    val found = listOf(LOOK, CLAUDE, VOICE, GITHUB, PRIVACY, STORAGE, BATTERY, ABOUT).associateWith { p -> GroupScope().apply { fill(p) }.rows.filter { it.fits(query) } }.filterValues { it.isNotEmpty() }
                     if (found.isEmpty()) Text("No setting has that in it", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     found.forEach { (name, lines) ->
                         Text(name, Modifier.padding(start = 8.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -208,6 +227,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 val theme = when (mode) { Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follows system" }
                 PageRow(Lucide.Palette, LOOK, listOfNotNull(theme, if (black && mode != Settings.MODE_LIGHT) "pitch black" else null, "text size $chatTextSize").joinToString(", ")) { app.settingsPage = LOOK }
                 PageRow(Lucide.SmartToy, CLAUDE, "Account, scheduled tasks, updates") { app.settingsPage = CLAUDE }
+                PageRow(Lucide.Voice, VOICE, listOf(languageName(voiceLanguage), "$speed speed").joinToString(", ")) { app.settingsPage = VOICE }
                 PageRow(Lucide.CloudUpload, GITHUB, if (login == null) "Not connected" else if (forClaude) "Connected, Claude can use it" else "Connected, off for Claude") { app.settingsPage = GITHUB }
                 PageRow(Lucide.Lock, PRIVACY, "App lock ${if (lock) "on" else "off"}, phone files ${if (phoneFiles) "on" else "off"}") { app.settingsPage = PRIVACY }
                 PageRow(Lucide.Storage, STORAGE, size) { app.settingsPage = STORAGE }
@@ -235,6 +255,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         )
         "theme" -> ChoiceDialog("Theme", listOf(Settings.MODE_SYSTEM to "Follow system", Settings.MODE_LIGHT to "Light", Settings.MODE_DARK to "Dark"),
             selected = mode, onDismiss = { dialog = "" }) { s.setThemeMode(it); dialog = "" }
+        "language" -> ChoiceDialog("Language you speak", LANGUAGES.mapIndexed { i, l -> i to languageName(l) }, selected = LANGUAGES.indexOf(voiceLanguage), onDismiss = { dialog = "" }) { s.setVoiceLanguage(LANGUAGES[it]); dialog = "" }
+        "voice" -> VoiceDialog { dialog = "" }
+        "speed" -> ChoiceDialog("Speaking speed", SPEEDS, selected = voiceSpeed, onDismiss = { dialog = "" }) { s.setVoiceSpeed(it); dialog = "" }
         "direction" -> ChoiceDialog("Screen direction", listOf(Settings.PORTRAIT to "Portrait", Settings.LANDSCAPE to "Landscape", Settings.TURNS to "Turn with phone"),
             selected = direction, onDismiss = { dialog = "" }) { dialog = ""; s.setDirection(it) }
         "colour" -> PopUp(
@@ -250,7 +273,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
         "privacy" -> Info("Chats stay on this phone",
             "Remote Control and Artifacts are off, so chats don't appear in your Claude account. They are saved in this app's private storage. People who share your Claude account can't see them, but they can see " +
                 "that some of the usage limit was used.\n\nWhat you write is still sent to Anthropic to be answered. On a company plan, " +
-                "the plan's admins may have some access.\n\nUninstalling the app deletes the chats and projects.") { dialog = "" }
+                "the plan's admins may have some access.\n\nWhen you talk, your phone's own speech recognition turns it into text, and may use the internet for that.\n\nUninstalling the app deletes the chats and projects.") { dialog = "" }
         "about" -> Info("About",
             "AgentDock is not made by Anthropic. It runs Anthropic's own Claude Code inside Ubuntu, using proot (GPL 2.0, github.com/termux/proot), talloc (LGPL 3.0) and " +
                 "the terminal from Termux (Apache 2.0). Claude Code is downloaded from claude.ai during setup.") { dialog = "" }

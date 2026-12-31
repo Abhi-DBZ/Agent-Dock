@@ -54,6 +54,33 @@ class Settings(context: Context) {
     val cleanDays: StateFlow<Int> = _cleanDays
     fun setCleanDays(v: Int) { val s = v.coerceIn(CLEAN_DAYS); _cleanDays.value = s; put("cleanDays", s) }
 
+    // Spoken conversations
+    private fun text(key: String) = MutableStateFlow(prefs.getString(key, null).orEmpty())
+    private val _voiceLanguage = text("voiceLanguage")
+    private val _voice = text("voice")
+    private val _voiceLabel = text("voiceLabel")
+    private val _voiceSpeed = int("voiceSpeed", 100)
+    private val _voiceAgain = bool("voiceAgain", true)
+    private val _voiceWhole = bool("voiceWhole", true)
+    /** The language spoken, such as "en-IN", or empty for the phone's. */
+    val voiceLanguage: StateFlow<String> = _voiceLanguage
+    /** Android's name of the voice that reads aloud, or empty for the phone's own. */
+    val voice: StateFlow<String> = _voice
+    /** What [voice] is called in the app. */
+    val voiceLabel: StateFlow<String> = _voiceLabel
+    /** In percent of the usual speed. */
+    val voiceSpeed: StateFlow<Int> = _voiceSpeed
+    /** Listen again by itself after each answer. */
+    val voiceAgain: StateFlow<Boolean> = _voiceAgain
+    /** Read answers to the end, not only their first part. */
+    val voiceWhole: StateFlow<Boolean> = _voiceWhole
+    /** The voice belongs to its language, so that starts over. */
+    fun setVoiceLanguage(v: String) { _voiceLanguage.value = v; prefs.edit().putString("voiceLanguage", v).apply(); setVoice("", "") }
+    fun setVoice(v: String, label: String) { _voice.value = v; _voiceLabel.value = label; prefs.edit().putString("voice", v).putString("voiceLabel", label).apply() }
+    fun setVoiceSpeed(v: Int) { _voiceSpeed.value = v; put("voiceSpeed", v) }
+    fun setVoiceAgain(v: Boolean) { _voiceAgain.value = v; put("voiceAgain", v) }
+    fun setVoiceWhole(v: Boolean) { _voiceWhole.value = v; put("voiceWhole", v) }
+
     // What a new chat starts with
     /** "default" (ask first), "acceptEdits" or "plan". */
     var chatMode: String

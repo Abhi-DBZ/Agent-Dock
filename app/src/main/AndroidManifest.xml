@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- App updates from GitHub (Updates.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Only asked for when a spoken conversation starts (Voice.kt). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Only asked for when "Phone files" is switched on in Settings. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />

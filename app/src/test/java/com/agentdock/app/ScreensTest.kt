@@ -1004,6 +1004,64 @@ class ScreensTest {
         System.getenv("SHOTS")?.let { d -> pages.forEachIndexed { i, p -> File(d, "43-page$i.png").outputStream().use { o -> p.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
     }
 
+    /** Says [lines] one after another, then nothing more. What it is told to read, it reads until it is stopped. */
+    private class FakeSpeech(vararg lines: String) : com.agentdock.app.ui.Speech {
+        private val lines = ArrayDeque(lines.toList())
+        val read = java.util.Collections.synchronizedList(ArrayList<String>())
+        override suspend fun listen(heard: (String) -> Unit, loud: (Float) -> Unit): String { val l = lines.removeFirstOrNull() ?: kotlinx.coroutines.awaitCancellation(); heard(l); loud(0.5f); return l }
+        override suspend fun speak(pieces: List<String>, at: (Int) -> Unit) { read += pieces; at(0); kotlinx.coroutines.awaitCancellation() }
+        override suspend fun voices() = listOf("en-a" to "Voice 1, India", "en-b" to "Voice 2, India")
+        override fun close() = Unit
+    }
+
+    @Test fun talksWithClaude() {
+        val usual = com.agentdock.app.ui.speechOf
+        val speech = FakeSpeech("Save a hello file")
+        com.agentdock.app.ui.speechOf = { speech }
+        try {
+            org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+            shows("What should we work on?")
+            rule.onNodeWithContentDescription("Talk with Claude").performClick()
+            shows("Save hello.txt?"); shows("Waiting for you"); picture("60-voice-ask")
+            rule.onNodeWithText("Allow").performClick()
+            shows("Speaking"); picture("61-voice-speaking")
+            assertEquals(listOf("Save hello.txt?", "Done"), speech.read.toList())
+            rule.onNodeWithContentDescription("Stop talking").performClick()
+            shows("Listening"); picture("62-voice-listening")
+            rule.onNodeWithContentDescription("Mute").performClick()
+            shows("Paused"); picture("63-voice-paused")
+            rule.onNodeWithContentDescription("Tap to talk").performClick()
+            shows("Listening")
+            rule.onNodeWithContentDescription("End").performClick()
+            gone("Listening"); shows("Save a hello file")
+            rule.onNodeWithContentDescription("Talk with Claude").assertExists()
+            rule.onNode(hasSetTextAction()).performTextInput("x")
+            rule.onNodeWithContentDescription("Send").assertExists()
+        } finally { com.agentdock.app.ui.speechOf = usual }
+    }
+
+    @Test fun choosesAVoice() {
+        val usual = com.agentdock.app.ui.speechOf
+        val speech = FakeSpeech()
+        com.agentdock.app.ui.speechOf = { speech }
+        try {
+            menu("Settings")
+            shows("Same as the phone, Normal speed"); rule.onNodeWithText("Same as the phone, Normal speed").performClick()
+            shows("Language you speak"); picture("64-voice-settings")
+            rule.onNodeWithText("Claude's voice").performClick()
+            shows("Voice 2, India"); rule.onNodeWithText("Voice 2, India").performClick()
+            rule.waitUntil(5_000) { speech.read.isNotEmpty() }
+            assertEquals("en-b", app.settings.voice.value)
+            rule.onNodeWithText("Done").performClick()
+            rule.onNodeWithText("Speaking speed").performClick(); shows("Very fast"); rule.onNodeWithText("Very fast").performClick()
+            assertEquals(150, app.settings.voiceSpeed.value)
+            rule.onNodeWithText("Listen again by itself").performClick(); rule.waitForIdle()
+            assertFalse(app.settings.voiceAgain.value)
+            app.settings.setVoiceLanguage("hi-IN")
+            assertEquals("another language starts with its own voice", "", app.settings.voice.value)
+        } finally { com.agentdock.app.ui.speechOf = usual }
+    }
+
     @Test fun offersShortcutsAndTellsAboutBuilds() {
         shows("What should we work on?")
         assertEquals(listOf("New chat", "Portfolio page"), Shortcuts.list(app).map { it.shortLabel.toString() })

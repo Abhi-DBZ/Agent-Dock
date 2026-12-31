@@ -1,5 +1,6 @@
 package com.agentdock.app.ui
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -194,6 +195,12 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     val made = remember(state.items) { Steps.files(state.items, "/root/projects/${chat.project}") }
     opened?.let { OpenFile(it, File(app.linux.projects, chat.project), picturesOf(state.items, looked, files)) { opened = null } }
     var held by remember { mutableStateOf<Item?>(null) }
+    /** A spoken conversation is on. */
+    var talking by remember(chat) { mutableStateOf(false) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { keyboard?.hide(); talking = true }
+        else Toast.makeText(app, "Talking needs the microphone. You can allow it in the phone's settings for AgentDock.", Toast.LENGTH_LONG).show()
+    }
     var insert by remember { mutableStateOf<String?>(null) }
     /** What is looked for in this chat; null when the search is closed. */
     var find by remember { mutableStateOf<String?>(null) }
@@ -265,13 +272,14 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                 SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } }, shape = CircleShape) { Icon(Lucide.ArrowDownward, "Newest message") }
             }
         } }
-        state.asks.firstOrNull()?.let { key(it.id) { Appear(grow = true) { ChatText { AskCard(it, chat) } } } }
-        Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop, insert, onInserted = { insert = null }, onPrompts = { sheet = "prompts" }) { text, photos ->
+        if (!talking) state.asks.firstOrNull()?.let { key(it.id) { Appear(grow = true) { ChatText { AskCard(it, chat) } } } }
+        Composer(chat, state, typing, onMode = { sheet = "mode" }, onModel = { sheet = "model" }, onEffort = { sheet = "effort" }, onStop = chat::stop, insert, onInserted = { insert = null }, onPrompts = { sheet = "prompts" }, onTalk = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { text, photos ->
             chat.send(text, photos.map { it.jpeg })
             scope.launch { list.scrollToItem(0) }
         }
     }
 
+    if (talking) VoicePage(chat, name) { talking = false }
     held?.let { item -> MessageSheet(item, onDismiss = { held = null }) { insert = it; typing.requestFocus(); keyboard?.show() } }
     when (sheet) {
         "files" -> FilesSheet(chat, all = start) { sheet = "" }
@@ -680,7 +688,7 @@ private fun Working(state: ChatState, grouped: Boolean) {
 // ---- Claude asks --------------------------------------------------------------------------------------
 
 @Composable
-private fun AskCard(ask: Ask, chat: Chat) {
+internal fun AskCard(ask: Ask, chat: Chat) {
     val cs = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(24.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
         Column(Modifier.padding(16.dp)) {
@@ -859,7 +867,7 @@ private fun clipboardImages(ctx: Context): List<Uri> = ctx.getSystemService(Clip
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMode: () -> Unit, onModel: () -> Unit, onEffort: () -> Unit, onStop: () -> Unit,
-                     insert: String?, onInserted: () -> Unit, onPrompts: () -> Unit, onSend: (String, List<Photo>) -> Unit) {
+                     insert: String?, onInserted: () -> Unit, onPrompts: () -> Unit, onTalk: () -> Unit, onSend: (String, List<Photo>) -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -948,10 +956,11 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
         val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
         if (said.isNotEmpty()) field.setTextAndPlaceCursorAtEnd(if (field.text.isBlank()) said else "${field.text.trimEnd()} $said")
     }
-    // The phone's own speech app listens and writes; this app never gets at the microphone.
+    // The phone's own speech app listens and writes; only a spoken conversation uses the microphone here.
     fun speak() = runCatching {
         speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "What should Claude do?"))
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "What should Claude do?")
+            .apply { ctx.app.settings.voiceLanguage.value.takeIf { it.isNotEmpty() }?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) } })
     }.onFailure { Toast.makeText(ctx, "This phone has no voice typing. The Google app adds it.", Toast.LENGTH_LONG).show() }
     val ready = text.isNotBlank() || photos.isNotEmpty() || files.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -1016,13 +1025,17 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         }
                     }
                     IconButton(onClick = { speak() }) { Icon(Lucide.Mic, "Speak", tint = cs.onSurfaceVariant) }
+                    // With nothing to send it stops Claude, or starts a spoken conversation.
+                    val idle = !ready && coming == 0
                     val stops = state.busy && !ready
-                    FilledIconButton(onClick = if (stops) onStop else ({
+                    FilledIconButton(onClick = if (stops) onStop else if (idle) onTalk else ({
                         val p = photos
                         val all = if (files.isEmpty()) text else (text.trim() + "\n\nAttached files:\n" + files.joinToString("\n") { "- $it" }).trim()
                         field.clearText(); photos = emptyList(); files = emptyList(); onSend(all, p)
-                    }), enabled = stops || ready && coming == 0) {
-                        Crossfade(stops, animationSpec = tween(160), label = "send") { if (it) Icon(Lucide.Stop, "Stop") else Icon(Lucide.ArrowUpward, "Send") }
+                    }), enabled = stops || coming == 0) {
+                        Crossfade(if (stops) "Stop" else if (idle) "Talk with Claude" else "Send", animationSpec = tween(160), label = "send") {
+                            Icon(when (it) { "Stop" -> Lucide.Stop; "Send" -> Lucide.ArrowUpward; else -> Lucide.Voice }, it)
+                        }
                     }
                 }
                 Row(Modifier.padding(top = 6.dp).fillMaxWidth().height(40.dp).clip(CircleShape).background(cs.surfaceContainerHighest.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
