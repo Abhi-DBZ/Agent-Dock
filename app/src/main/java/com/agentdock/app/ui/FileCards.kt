@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -126,9 +125,9 @@ private fun Card(file: File, modifier: Modifier) = DisableSelection {
     val scope = rememberCoroutineScope()
     val open = LocalOpen.current
     val kind = file.extension.uppercase()
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainerHigh).clickable(onClickLabel = "Open") { if (open != null) open(file) else scope.launch { ctx.share(file, open = true) } }
+    Row(modifier.fillMaxWidth().clip(corners(18.dp)).background(cs.surfaceContainerHigh).rim(corners(18.dp)).clickable(onClickLabel = "Open") { if (open != null) open(file) else scope.launch { ctx.share(file, open = true) } }
         .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer), Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(corners(12.dp)).background(cs.primaryContainer), Alignment.Center) {
             if (isPicture(file)) Icon(Lucide.Image, null, Modifier.size(20.dp), tint = cs.onPrimaryContainer)
             else if (kind.length in 1..4) Text(kind, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer, maxLines = 1)
             else Icon(Lucide.Description, null, Modifier.size(20.dp), tint = cs.onPrimaryContainer)

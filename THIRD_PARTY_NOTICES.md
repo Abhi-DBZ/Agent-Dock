@@ -13,6 +13,7 @@ AgentDock includes the software below. Licence texts are in [`licences/`](licenc
 | sherpa-onnx, with ONNX Runtime | 2.0.4 | [Apache 2.0](licences/Apache-2.0.txt), [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) | [source](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime) |
 | Apache Commons Compress, IO, Lang and Codec | 1.28.0 | [Apache 2.0](licences/Apache-2.0.txt) | [source](https://github.com/apache/commons-compress) |
 | MaterialKolor | 4.1.1 | [MIT](https://github.com/jordond/MaterialKolor/blob/main/LICENSE) | [source](https://github.com/jordond/MaterialKolor) |
+| Jersey 15, JetBrains Mono, Share Tech Mono, VT323 (letters of the themes) | Google Fonts, unchanged | [SIL Open Font License 1.1](app/src/main/assets/licenses/fonts.txt) | [source](https://github.com/google/fonts/tree/main/ofl) |
 
 proot runs as a separate program; AgentDock's own code is not linked with it. If a source link stops working, open an issue
 and the source will be provided.

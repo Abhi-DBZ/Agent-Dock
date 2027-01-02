@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.DropdownMenu
@@ -35,7 +34,7 @@ private val edge: Color @Composable get() = MaterialTheme.colorScheme.outline.co
 /** The menu behind a button, in the grey of the message box. */
 @Composable
 internal fun Menu(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    DropdownMenu(open, onClose, Modifier.width(216.dp), shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, edge), content = content)
+    DropdownMenu(open, onClose, Modifier.width(216.dp), shape = corners(24.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, border = rim() ?: BorderStroke(1.dp, edge), content = content)
 
 @Composable
 internal fun MenuRow(icon: ImageVector?, text: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface, height: Dp = 46.dp, onClick: () -> Unit) =
@@ -51,6 +50,6 @@ internal fun PopUp(
     onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: @Composable (() -> Unit)? = null,
     title: @Composable (() -> Unit)? = null, text: @Composable (() -> Unit)? = null,
 ) {
-    AlertDialog(onDismissRequest, confirmButton, Modifier.border(1.dp, edge, AlertDialogDefaults.shape), dismissButton, title = title, text = text,
+    AlertDialog(onDismissRequest, confirmButton, Modifier.border(rim() ?: BorderStroke(1.dp, edge), AlertDialogDefaults.shape), dismissButton, title = title, text = text,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
 }

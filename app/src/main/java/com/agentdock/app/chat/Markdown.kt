@@ -102,6 +102,9 @@ object Markdown {
         RegexOption.DOT_MATCHES_ALL,
     )
 
+    /** As it is read, without the signs for bold, links and the like. */
+    fun plain(text: String) = inline(text).joinToString("") { if (it.url == null || it.url == it.text) it.text else "${it.text} (${it.url})" }
+
     fun inline(text: String, styles: Set<Style> = emptySet()): List<Span> {
         val out = ArrayList<Span>()
         var at = 0

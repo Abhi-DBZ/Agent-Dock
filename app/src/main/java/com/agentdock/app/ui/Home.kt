@@ -2,13 +2,11 @@ package com.agentdock.app.ui
 
 import java.io.File
 import androidx.compose.runtime.produceState
-import androidx.compose.material3.FilledTonalButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerValue
@@ -129,13 +126,13 @@ fun HomeMenu(
                         if (chats.size > 1) IconButton(onClick = { searching = true }) { Icon(Lucide.Search, "Search chats", tint = cs.onSurfaceVariant) }
                     }
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow), contentPadding = PaddingValues(6.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).clip(corners(24.dp)).background(cs.surfaceContainerLow).rim(corners(24.dp)), contentPadding = PaddingValues(6.dp)) {
                     if (found?.isEmpty() == true) item {
                         Text("No chat has that in it", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                     }
                     items(listed, key = { it.project + "/" + it.id }) { p ->
                         val current = p.id == chat.id
-                        Box(Modifier.animateItem().clip(RoundedCornerShape(18.dp)).background(if (current) cs.primaryContainer.copy(alpha = 0.6f) else Color.Transparent).padding(start = 6.dp)) {
+                        Box(Modifier.animateItem().clip(corners(18.dp)).background(if (current) cs.current else Color.Transparent).padding(start = 6.dp)) {
                             ChatRow(p, current, acting, dots = true) {
                                 val to = if (current) chat else app.chats.past(p.project, p.id)
                                 to.look.value = p.found?.query
@@ -144,15 +141,15 @@ fun HomeMenu(
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 10.dp).clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 10.dp).clip(corners(24.dp)).background(cs.surfaceContainerLow).rim(corners(24.dp))
                     .clickable(onClickLabel = "Show all limits") { usage = true }.padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
                     UsageList(limits, short = true)
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).clip(CircleShape).background(cs.surfaceContainerHigh).clickable(onClick = onSettings).height(52.dp).padding(start = 18.dp, end = 8.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).clip(oval()).background(cs.surfaceContainerHigh).rim(oval()).clickable(onClick = onSettings).height(52.dp).padding(start = 18.dp, end = 8.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Icon(Lucide.Settings, null, tint = cs.onSurface)
                     Text("Settings", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    if (releaseOf(update) != null) Row(Modifier.height(36.dp).clip(CircleShape).background(cs.primary).clickable(role = Role.Button) { app.updates.show() }.padding(start = 12.dp, end = 16.dp),
+                    if (releaseOf(update) != null) Row(Modifier.height(36.dp).clip(oval()).background(cs.primary).clickable(role = Role.Button) { app.updates.show() }.padding(start = 12.dp, end = 16.dp),
                         Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                         Icon(Lucide.Download, null, Modifier.size(18.dp), tint = cs.onPrimary)
                         Text("Update", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary)
@@ -266,7 +263,7 @@ internal fun ChatDialogs(acting: ChatActions, chat: Chat, onSwitch: (Chat) -> Un
 private fun RowScope.MenuTile(icon: ImageVector, text: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
-    Column(Modifier.weight(1f).press(source).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick).padding(vertical = 12.dp),
+    Column(Modifier.weight(1f).press(source).clip(corners(20.dp)).background(cs.surfaceContainerHigh).rim(corners(20.dp)).clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick).padding(vertical = 12.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Icon(icon, null, tint = tint)
         Text(text, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

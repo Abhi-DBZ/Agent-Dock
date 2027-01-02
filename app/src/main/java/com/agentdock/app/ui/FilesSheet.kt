@@ -3,7 +3,6 @@ package com.agentdock.app.ui
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -132,7 +130,7 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
         val every = files.orEmpty()
         // The search takes the title's place, as it does in the side menu.
         val q = query
-        if (q != null) Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp).clip(CircleShape).background(cs.surfaceContainerHighest).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        if (q != null) Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp).clip(oval()).background(cs.surfaceContainerHighest).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Icon(Lucide.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
             SearchField(q, { query = it }, Modifier.weight(1f), "Search files") { query = null }
         }
@@ -146,7 +144,7 @@ internal fun FilesSheet(chat: Chat, all: Boolean = false, onDismiss: () -> Unit)
         val kinds = remember(files) { every.map { Kind.of(it.file) }.distinct().sorted() }
         if (kinds.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
             (listOf<Kind?>(null) + kinds).forEach { k ->
-                Box(Modifier.heightIn(min = 34.dp).clip(CircleShape).background(if (kind == k) cs.primary else cs.surfaceContainerHighest).selectable(kind == k, role = Role.RadioButton) { kind = k }.padding(horizontal = 14.dp), Alignment.Center) {
+                Box(Modifier.heightIn(min = 34.dp).clip(oval()).background(if (kind == k) cs.primary else cs.surfaceContainerHighest).selectable(kind == k, role = Role.RadioButton) { kind = k }.padding(horizontal = 14.dp), Alignment.Center) {
                     Text(k?.label ?: "All", style = MaterialTheme.typography.labelLarge, color = if (kind == k) cs.onPrimary else cs.onSurface)
                 }
             }

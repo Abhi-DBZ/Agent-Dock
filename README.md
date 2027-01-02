@@ -27,7 +27,7 @@ You write what you want, see each step in plain words, and approve changes with 
 - **Scheduled tasks**: Claude starts by itself at the time you set. The list shows the last run, and any that was missed.
 - **Works in the background**, and tells you when Claude is done or needs an answer.
 - **Pick the model**, type `/` for commands, or open the full terminal when you want it.
-- **Your look**: wallpaper colours, Claude orange, monochrome and 26 more, with light, dark and pure black themes.
+- **Your look**: wallpaper colours, Claude orange, monochrome and 26 more, with light, dark and pure black themes. Or a whole other style: Terminal, Pixel game and Matrix.
 - **Optional fingerprint lock.**
 - **Updates itself** from this page: Settings > About and updates.
 

@@ -25,6 +25,14 @@ class Settings(context: Context) {
     /** Which way round the app is held: [PORTRAIT], [LANDSCAPE] or [TURNS]. */
     val direction: StateFlow<Int> = _direction
     fun setDirection(v: Int) { _direction.value = v; put("direction", v) }
+    private val _look = int("look", 0)
+    private val _moving = bool("moving", true)
+    /** The theme, as its place in [com.agentdock.app.ui.Skin]. */
+    val look: StateFlow<Int> = _look
+    /** Whether the background of a theme may move. */
+    val moving: StateFlow<Boolean> = _moving
+    fun setLook(v: Int) { _look.value = v; put("look", v) }
+    fun setMoving(v: Boolean) { _moving.value = v; put("moving", v) }
     val themeMode: StateFlow<Int> = _themeMode
     val pureBlack: StateFlow<Boolean> = _pureBlack
     val dynamicColor: StateFlow<Boolean> = _dynamicColor

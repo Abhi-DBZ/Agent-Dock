@@ -22,13 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -177,7 +174,7 @@ fun LockScreen(onUnlock: () -> Unit) {
 @Composable
 private fun BigIcon(icon: ImageVector) {
     val cs = MaterialTheme.colorScheme
-    Box(Modifier.size(72.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(72.dp).background(cs.secondaryContainer, oval()), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(34.dp))
     }
 }
@@ -228,7 +225,7 @@ private fun SetupScreen(setup: Setup, onOpen: (Session) -> Unit) {
                 Text("Setup downloads about 500 MB, so use Wi-Fi. Keep 2 GB free or more.", style = muted)
                 if (setup is Setup.Failed) {
                     Spacer(Modifier.height(20.dp))
-                    Surface(shape = RoundedCornerShape(18.dp), color = cs.errorContainer) {
+                    Surface(shape = corners(18.dp), border = rim(), color = cs.errorContainer) {
                         Text(setup.message, color = cs.onErrorContainer, modifier = Modifier.padding(16.dp))
                     }
                 }
@@ -245,9 +242,9 @@ private fun SetupStep(n: Int, title: String, hint: String, at: Int) {
     val cs = MaterialTheme.colorScheme
     val done = n <= at
     val now = n == at + 1
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (now) cs.surfaceContainerHigh else Color.Transparent).semantics(mergeDescendants = true) { stateDescription = if (done) "Done" else if (now) "Next" else "Later" }
+    Row(Modifier.fillMaxWidth().clip(corners(18.dp)).background(if (now) cs.surfaceContainerHigh else Color.Transparent).semantics(mergeDescendants = true) { stateDescription = if (done) "Done" else if (now) "Next" else "Later" }
         .padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        val ring = if (now) Modifier.background(cs.primary, CircleShape) else Modifier.border(1.5.dp, if (done) cs.primary else cs.outline, CircleShape)
+        val ring = if (now) Modifier.background(cs.primary, oval()) else Modifier.border(1.5.dp, if (done) cs.primary else cs.outline, oval())
         Box(Modifier.size(30.dp).then(ring), Alignment.Center) {
             if (done) Icon(Lucide.Check, null, Modifier.size(16.dp), tint = cs.primary)
             else Text("$n", style = MaterialTheme.typography.labelLarge, color = if (now) cs.onPrimary else cs.onSurfaceVariant)
@@ -342,9 +339,9 @@ private fun ProjectsScreen(onChat: (Chat) -> Unit, onOpen: (Session) -> Unit, on
 private fun ProjectCard(name: String, status: String?, onClick: () -> Unit, onClaude: () -> Unit, onShell: () -> Unit, onDelete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = corners(22.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.clickable(onClick = onClick).padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).background(cs.secondaryContainer, oval()), contentAlignment = Alignment.Center) {
                 Icon(Lucide.Folder, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(14.dp))

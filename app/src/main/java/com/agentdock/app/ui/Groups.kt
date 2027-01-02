@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,7 +97,7 @@ fun Group(build: GroupScope.() -> Unit) = Column { GroupScope().apply(build).row
 internal fun SearchBar(query: String, hint: String, onChange: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).height(48.dp).clip(CircleShape).background(cs.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).height(48.dp).clip(oval()).background(cs.surfaceContainerHigh).rim(oval()).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Lucide.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
         Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -118,7 +117,7 @@ internal fun PageRow(icon: ImageVector, title: String, hint: String, onClick: ()
 @Composable
 internal fun IconCircle(icon: ImageVector, state: Any? = null) {
     val cs = MaterialTheme.colorScheme
-    Box(Modifier.hop(state).size(42.dp).background(cs.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.hop(state).size(42.dp).background(cs.secondaryContainer, oval()), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(21.dp), tint = cs.primary)
     }
 }
@@ -130,7 +129,7 @@ private fun LineRow(icon: ImageVector, title: String, hint: String, enabled: Boo
     val source = remember { MutableInteractionSource() }
     val touch = if (checked == null) Modifier.clickable(source, LocalIndication.current, enabled, onClick = onClick)
         else Modifier.toggleable(checked, source, LocalIndication.current, enabled, Role.Switch) { onClick() }
-    Row(Modifier.press(source).fillMaxWidth().clip(RoundedCornerShape(20.dp)).then(touch).padding(horizontal = 8.dp, vertical = 12.dp).alpha(if (enabled) 1f else 0.45f),
+    Row(Modifier.press(source).fillMaxWidth().clip(corners(20.dp)).then(touch).padding(horizontal = 8.dp, vertical = 12.dp).alpha(if (enabled) 1f else 0.45f),
         verticalAlignment = Alignment.CenterVertically) {
         IconCircle(icon, checked)
         Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {

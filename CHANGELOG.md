@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.23
+
+**Themes**
+
+- Three new ones in Settings > Look > Theme, each with its own letters, corners and colours: Terminal in amber, Pixel game, and Matrix with falling code. Classic is the look you know, and stays as it is
+- Terminal and Pixel game have a pitch black version too, and Pixel game also a light one
+- The code in Matrix falls on the start page and while Claude works. It stops when the phone saves battery, and Moving background turns it off
+
+**Copy just the note**
+
+- A message or a quote in an answer stands in a card of its own now, with a small button that copies only that, as plain text
+
+**New app icon**
+
+- The same robot, a little larger, on cream instead of black
+
 ## v0.22
 
 **Talking with Claude, made anew**

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -101,7 +100,7 @@ fun TasksScreen(onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
             if (!batteryFree) item {
-                Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = corners(22.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Lucide.BatteryChargingFull, null, Modifier.size(20.dp), tint = cs.primary)
                         Text("Android may stop tasks to save battery", Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
@@ -110,7 +109,7 @@ fun TasksScreen(onBack: () -> Unit) {
                 }
             }
             items(tasks, key = { it.id }) { t ->
-                Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = corners(22.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                     val run = last[t.id]
                     Column(Modifier.clickable { editing = t }.padding(top = 16.dp, bottom = if (run == null) 16.dp else 6.dp)) {
                         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

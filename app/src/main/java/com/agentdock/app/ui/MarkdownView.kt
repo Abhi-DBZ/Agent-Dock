@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
@@ -185,10 +184,7 @@ private fun Blocks(text: String, card: ((File) -> Boolean)?) {
                 DisableSelection { Text(b.marker, style = type.bodyLarge, color = cs.onSurfaceVariant, modifier = Modifier.widthIn(min = 20.dp).padding(end = 6.dp)) }
                 Rich(styled(b.text), type.bodyLarge)
             }
-            is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                Box(Modifier.width(3.dp).fillMaxHeight().background(cs.outlineVariant, RoundedCornerShape(2.dp)))
-                Rich(styled(b.text), style = type.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
-            }
+            is Block.Quote -> Note(b.text)
             is Block.Code -> CodeBox(b.text, b.lang)
             is Block.Table -> TableView(b)
             Block.Rule -> HorizontalDivider()
@@ -203,13 +199,30 @@ private fun Blocks(text: String, card: ((File) -> Boolean)?) {
     }
 }
 
+/** Something to pass on, such as a message to send, or just a quote: a card that can be copied by itself. */
+@Composable
+private fun Note(text: String) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(2_000); copied = false } }
+    Surface(shape = corners(18.dp), border = rim(), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row {
+            Rich(styled(text), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.weight(1f).padding(start = 14.dp, top = 12.dp, bottom = 12.dp))
+            IconButton(onClick = { ctx.copy(Markdown.plain(text)); copied = true }, Modifier.size(44.dp)) {
+                Icon(if (copied) Lucide.Check else Lucide.ContentCopy, if (copied) "Note copied" else "Copy this note", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 @Composable
 fun CodeBox(text: String, lang: String = "") {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-    Surface(shape = RoundedCornerShape(14.dp), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = corners(14.dp), border = rim(), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(Modifier.padding(start = 14.dp).height(34.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { DisableSelection { Text(lang.ifEmpty { "Text" }, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant) } }
@@ -226,7 +239,7 @@ fun CodeBox(text: String, lang: String = "") {
 @Composable
 private fun TableView(t: Block.Table) {
     val cs = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(14.dp), color = cs.surfaceContainerHigh) {
+    Surface(shape = corners(14.dp), border = rim(), color = cs.surfaceContainerHigh) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp)) {
             for (c in t.rows[0].indices) Column(Modifier.width(IntrinsicSize.Max).widthIn(max = 260.dp)) {
                 // Rows line up only when every cell is one line high, so long cells are cut; the full text is in the copy.

@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.agentdock.app.data.Settings
 import com.agentdock.app.ui.AgentTheme
+import com.agentdock.app.ui.scanlines
 import com.agentdock.app.ui.AppScreen
 import com.agentdock.app.ui.LockScreen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             AgentTheme(app.settings) {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize().scanlines()) {
                     val isLocked by locked.collectAsState()
                     if (isLocked) LockScreen(onUnlock = ::unlock) else AppScreen()
                 }

@@ -1,6 +1,7 @@
 package com.agentdock.app.ui
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +24,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,6 +49,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -112,34 +128,84 @@ private fun eased(to: ColorScheme): ColorScheme {
 }
 
 @Composable
+private fun wantsDark(mode: Int) = when (mode) {
+    Settings.MODE_LIGHT -> false
+    Settings.MODE_DARK -> true
+    else -> isSystemInDarkTheme()
+}
+
+private fun schemeOf(ctx: Context, look: Skin, dark: Boolean, black: Boolean, dynamic: Boolean, seed: Int): ColorScheme {
+    if (look != Skin.CLASSIC) return look.colours(dark, black)
+    val wallpaper = dynamic && Build.VERSION.SDK_INT >= 31
+    var scheme = if (wallpaper) { if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx) }
+        else com.materialkolor.dynamicColorScheme(seedColor = Color(seed), isDark = dark, isAmoled = false,
+            style = if (seed == MONOCHROME.toInt()) PaletteStyle.Monochrome else PaletteStyle.TonalSpot)
+    if (!wallpaper && seed == CLAUDE.toInt()) scheme = scheme.claude(dark)
+    return if (dark && black) scheme.pureBlack() else scheme
+}
+
+/** All themes as small pictures of a chat, in the light or dark that is set. */
+@Composable
+internal fun LookPicker(settings: Settings, onPick: (Skin) -> Unit) {
+    val ctx = LocalContext.current
+    val now = Skin.of(settings.look.collectAsState().value)
+    val mode by settings.themeMode.collectAsState()
+    val black by settings.pureBlack.collectAsState()
+    val dynamic by settings.dynamicColor.collectAsState()
+    val seed by settings.seedColor.collectAsState()
+    val chosen = MaterialTheme.colorScheme
+    val dark = wantsDark(mode)
+    Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
+        Skin.entries.chunked(2).forEach { two ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                two.forEach { look ->
+                    val on = look == now
+                    Column(Modifier.weight(1f).selectable(on, role = Role.RadioButton) { onPick(look) }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                        val scheme = remember(ctx, look, dark, black, dynamic, seed) { schemeOf(ctx, look, look.dark(dark), black, dynamic, seed) }
+                        CompositionLocalProvider(LocalLook provides look) { MaterialTheme(scheme, look.shapes, look.letters) { Sample(Modifier.border(if (on) 3.dp else 1.dp, if (on) chosen.primary else chosen.outlineVariant, RoundedCornerShape(14.dp))) } }
+                        Text(look.title, style = MaterialTheme.typography.labelLarge, color = if (on) chosen.primary else chosen.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A chat in small. */
+@Composable
+private fun Sample(modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Box(modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(14.dp)).scanlines()) {
+        Backdrop(start = true, working = false)
+        Column(Modifier.fillMaxSize().padding(8.dp)) {
+            Box(Modifier.fillMaxWidth().height(20.dp).clip(corners(10.dp)).background(cs.surfaceContainerHigh).rim(corners(10.dp)))
+            Box(Modifier.align(Alignment.End).padding(top = 8.dp).width(54.dp).height(18.dp).clip(corners(9.dp)).background(cs.primaryContainer))
+            Text("Hello", Modifier.padding(start = 2.dp, top = 4.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().height(24.dp).clip(corners(12.dp)).background(cs.surfaceContainerHigh).rim(corners(12.dp)).padding(4.dp), Arrangement.End) {
+                Box(Modifier.size(16.dp).clip(corners(8.dp)).background(cs.primary))
+            }
+        }
+    }
+}
+
+@Composable
 fun AgentTheme(settings: Settings, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val mode by settings.themeMode.collectAsState()
     val black by settings.pureBlack.collectAsState()
     val dynamic by settings.dynamicColor.collectAsState()
     val seed by settings.seedColor.collectAsState()
-    val dark = when (mode) {
-        Settings.MODE_LIGHT -> false
-        Settings.MODE_DARK -> true
-        else -> isSystemInDarkTheme()
-    }
-    val scheme = remember(ctx, dark, black, dynamic, seed) {
-        var scheme = when {
-            dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-            else -> com.materialkolor.dynamicColorScheme(seedColor = Color(seed), isDark = dark, isAmoled = false,
-                style = if (seed == MONOCHROME.toInt()) PaletteStyle.Monochrome else PaletteStyle.TonalSpot)
-        }
-        if (!(dynamic && Build.VERSION.SDK_INT >= 31) && seed == CLAUDE.toInt()) scheme = scheme.claude(dark)
-        if (dark && black) scheme = scheme.pureBlack()
-        scheme
-    }
+    val look = Skin.of(settings.look.collectAsState().value)
+    val dark = look.dark(wantsDark(mode))
+    val scheme = remember(ctx, look, dark, black, dynamic, seed) { schemeOf(ctx, look, dark, black, dynamic, seed) }
     // The clock and the battery sign follow the app's own light or dark, also when that changes while it is open.
     val view = LocalView.current
     SideEffect {
         val window = (ctx as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
     }
-    MaterialTheme(colorScheme = eased(scheme), content = content)
+    CompositionLocalProvider(LocalLook provides look) { MaterialTheme(colorScheme = eased(scheme), shapes = look.shapes, typography = look.letters, content = content) }
 }
 
 /** For the number of added lines. The green that suits a dark page is too pale on a light one. */

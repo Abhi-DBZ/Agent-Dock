@@ -11,12 +11,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -163,7 +160,7 @@ fun GitHubScreen(project: String, onBack: () -> Unit) {
             if (s == null) return@Column
             Card("Where", "${s.repo ?: "Not linked to GitHub"}, branch ${s.branch}")
             build?.let { b ->
-                Surface(onClick = { if (b.url.startsWith("https://github.com/")) web.openUri(b.url) }, shape = RoundedCornerShape(18.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                Surface(onClick = { if (b.url.startsWith("https://github.com/")) web.openUri(b.url) }, shape = corners(18.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(when (b.state) { "running" -> "Build is running"; "success" -> "Build passed"; "cancelled" -> "Build was cancelled"; "skipped" -> "Build was skipped"; else -> "Build failed" },
                             style = MaterialTheme.typography.titleMedium, color = if (b.state in setOf("running", "success", "cancelled", "skipped")) cs.onSurface else cs.error)
@@ -200,7 +197,7 @@ fun GitHubScreen(project: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Card(title: String, text: String) = Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+private fun Card(title: String, text: String) = Surface(shape = corners(18.dp), border = rim(), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

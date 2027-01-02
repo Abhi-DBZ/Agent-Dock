@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -140,7 +138,7 @@ internal fun CleanUpSheet(chat: Chat, onDismiss: () -> Unit) {
             Text("Files older than", style = type.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
             Row(Modifier.fillMaxWidth().height(44.dp), Arrangement.spacedBy(8.dp)) {
                 @Composable
-                fun pill(n: Int, weight: Float, content: @Composable () -> Unit) = Box(Modifier.weight(weight).fillMaxHeight().clip(CircleShape)
+                fun pill(n: Int, weight: Float, content: @Composable () -> Unit) = Box(Modifier.weight(weight).fillMaxHeight().clip(oval())
                     .background(if (pick == n) cs.primary else cs.surfaceContainerHighest).clickable(enabled = !busy) { typing = n == 1 && pick == 1; pick = n; result = null }, Alignment.Center) { content() }
                 @Composable
                 fun ink(n: Int) = if (pick == n) cs.onPrimary else cs.onSurface

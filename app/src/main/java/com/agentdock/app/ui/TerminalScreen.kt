@@ -24,9 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -157,7 +155,7 @@ fun TerminalScreen(session: Session, onSwitch: (Session) -> Unit, onBack: () -> 
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                     list.take(12).forEach { link ->
-                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                        Surface(shape = corners(12.dp), border = rim(), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                             Text(link, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.fillMaxWidth().clickable { links = null; activity?.openLink(link) }.padding(12.dp))
                         }
@@ -220,7 +218,7 @@ private fun EndedBar(session: Session, onBack: () -> Unit, onAgain: () -> Unit) 
 @Composable
 private fun WriteBox(text: String, onText: (String) -> Unit, onSend: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(text, onText, Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 6, shape = RoundedCornerShape(20.dp))
+        OutlinedTextField(text, onText, Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 6, shape = corners(20.dp))
         IconButton(onClick = onSend, enabled = text.isNotBlank()) { Icon(Lucide.Send, "Send") }
     }
 }
@@ -258,8 +256,8 @@ private fun androidx.compose.foundation.layout.RowScope.Key(label: String, on: B
 private fun androidx.compose.foundation.layout.RowScope.KeyBox(on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (on) cs.primaryContainer else cs.surfaceContainerHigh).clickable(onClick = onClick),
+        Modifier.weight(1f).height(40.dp).clip(corners(10.dp))
+            .background(if (on) cs.current else cs.surfaceContainerHigh).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

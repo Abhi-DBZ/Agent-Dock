@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,7 +88,7 @@ fun StorageScreen(sizes: Map<Part, Long>?, onBack: () -> Unit, onRemoving: () ->
                 val on = all || about.part in picked
                 val enabled = size != null && (about.part == Part.LINUX || size > 0 && !all)
                 val cs = MaterialTheme.colorScheme
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).toggleable(on, enabled, Role.Checkbox) { picked = if (it) picked + about.part else picked - about.part }
+                Row(Modifier.fillMaxWidth().clip(corners(20.dp)).toggleable(on, enabled, Role.Checkbox) { picked = if (it) picked + about.part else picked - about.part }
                     .padding(horizontal = 8.dp, vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                     IconCircle(about.icon, on)
                     Column(Modifier.weight(1f)) {

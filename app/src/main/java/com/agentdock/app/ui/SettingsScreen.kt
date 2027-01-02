@@ -92,6 +92,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     val mode by s.themeMode.collectAsState()
     val direction by s.direction.collectAsState()
     val black by s.pureBlack.collectAsState()
+    val look = Skin.of(s.look.collectAsState().value)
+    val moving by s.moving.collectAsState()
     val dynamic by s.dynamicColor.collectAsState()
     val seed by s.seedColor.collectAsState()
     val chatTextSize by s.chatTextSize.collectAsState()
@@ -144,11 +146,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
     fun GroupScope.fill(page: String) {
         when (page) {
             LOOK -> {
-                item(Lucide.DarkMode, "Theme", null, find = "light mode dark mode night", value = when (mode) {
+                item(Lucide.Wallpaper, "Theme", null, find = "style retro classic terminal pixel game matrix", value = look.title) { dialog = "look" }
+                if (look.turnsLight) item(Lucide.DarkMode, "Light or dark", null, find = "theme mode night", value = when (mode) {
                     Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follow system"
                 }) { dialog = "theme" }
-                toggle(Lucide.Contrast, "Pitch black", "Black background when the app is dark", black, find = "amoled oled dark") { s.setPureBlack(it) }
-                item(Lucide.Palette, "Colour", null, find = "color accent", value = if (wallpaper) "Wallpaper" else colourName(seed),
+                if (look == Skin.MATRIX) toggle(Lucide.Repeat, "Moving background", "Code falls on the start page, and while Claude works", moving, find = "animation rain battery") { s.setMoving(it) }
+                else toggle(Lucide.Contrast, "Pitch black", "Black background when the app is dark", black, find = "amoled oled dark") { s.setPureBlack(it) }
+                if (look == Skin.CLASSIC) item(Lucide.Palette, "Colour", null, find = "color accent", value = if (wallpaper) "Wallpaper" else colourName(seed),
                     trailing = { ColourDot(if (wallpaper) MaterialTheme.colorScheme.primary else Color(seed)) }) { dialog = "colour" }
                 number(Lucide.FormatSize, "Chat text size", chatTextSize, Settings.CHAT_TEXT_SIZES, find = "font messages", sample = {
                     ChatText { Text("Messages look like this", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -241,7 +245,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
                 }
                 val size = used?.let { Formatter.formatShortFileSize(ctx, it.values.sum()) + " used" } ?: "Counting"
                 val theme = when (mode) { Settings.MODE_LIGHT -> "Light"; Settings.MODE_DARK -> "Dark"; else -> "Follows system" }
-                PageRow(Lucide.Palette, LOOK, listOfNotNull(theme, if (black && mode != Settings.MODE_LIGHT) "pitch black" else null, "text size $chatTextSize").joinToString(", ")) { app.settingsPage = LOOK }
+                PageRow(Lucide.Palette, LOOK, listOfNotNull(if (look == Skin.CLASSIC) null else look.title, if (look.turnsLight) theme else null, if (black && look != Skin.MATRIX && (mode != Settings.MODE_LIGHT || !look.turnsLight)) "pitch black" else null, "text size $chatTextSize").joinToString(", ")) { app.settingsPage = LOOK }
                 PageRow(Lucide.SmartToy, CLAUDE, "Account, scheduled tasks, updates") { app.settingsPage = CLAUDE }
                 PageRow(Lucide.Voice, VOICE, listOf(languageName(voiceLanguage), "$speed speed").joinToString(", ")) { app.settingsPage = VOICE }
                 PageRow(Lucide.CloudUpload, GITHUB, if (login == null) "Not connected" else if (forClaude) "Connected, Claude can use it" else "Connected, off for Claude") { app.settingsPage = GITHUB }
@@ -269,7 +273,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Session) -> Unit) {
             confirmButton = { TextButton(onClick = { dialog = ""; app.github.disconnect() }) { Text("Disconnect") } },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } },
         )
-        "theme" -> ChoiceDialog("Theme", listOf(Settings.MODE_SYSTEM to "Follow system", Settings.MODE_LIGHT to "Light", Settings.MODE_DARK to "Dark"),
+        "look" -> PopUp(onDismissRequest = { dialog = "" }, title = { Text("Theme") }, text = { LookPicker(s) { s.setLook(it.ordinal); dialog = "" } },
+            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } })
+        "theme" -> ChoiceDialog("Light or dark", listOf(Settings.MODE_SYSTEM to "Follow system", Settings.MODE_LIGHT to "Light", Settings.MODE_DARK to "Dark"),
             selected = mode, onDismiss = { dialog = "" }) { s.setThemeMode(it); dialog = "" }
         "language" -> ChoiceDialog("Language you speak", LANGUAGES.mapIndexed { i, l -> i to languageName(l) }, selected = LANGUAGES.indexOf(voiceLanguage), onDismiss = { dialog = "" }) { s.setVoiceLanguage(LANGUAGES[it]); dialog = "" }
         "pause" -> ChoiceDialog("Send after a pause of", PAUSES.map { it to pauseName(it) }, selected = voicePause, onDismiss = { dialog = "" }) { s.setVoicePause(it); dialog = "" }

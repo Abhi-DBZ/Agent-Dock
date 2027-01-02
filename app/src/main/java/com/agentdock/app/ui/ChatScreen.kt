@@ -68,7 +68,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -77,15 +76,11 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -267,7 +262,8 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
     val name = title?.takeIf { named } ?: state.items.firstNotNullOfOrNull { it as? UserItem }?.let { it.text.lineSequence().first().ifEmpty { "Photo" } }
         ?: (if (state.loading) title ?: app.chats.all.value?.firstOrNull { it.id == chat.id }?.title else null) ?: if (quick) "New chat" else chat.project
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Backdrop(start = state.items.isEmpty() && !state.loading, working = state.busy)
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         find?.let { q ->
             BackHandler { find = null }
             FindBar(q, at, hits.size, onChange = { find = it; at = 0; landing = false }, onMove = { at = (at + it).mod(maxOf(1, hits.size)) }, onClose = { find = null })
@@ -285,7 +281,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
                 items(places.asReversed(), key = { it.key }) { place ->
                     val item = place.items.first()
                     // Only new messages fade in. Growing text must not make the others slide about.
-                    Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), RoundedCornerShape(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
+                    Box(if (find != null && item.key == hits.getOrNull(at)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), corners(14.dp)) else Modifier.animateItem(tween(220), null, null)) {
                         // Steps fold away, but not the pictures and files that came of them.
                         Column {
                             if (place.isGroup) StepGroup(place, place.key == current)
@@ -302,7 +298,7 @@ fun ChatScreen(chat: Chat, onSwitch: (Chat) -> Unit, onTerminal: (Session) -> Un
             val back = MaterialTheme.colorScheme.surface
             Box(Modifier.fillMaxWidth().height(20.dp).background(Brush.verticalGradient(listOf(back, back.copy(alpha = 0f)))))
             androidx.compose.animation.AnimatedVisibility(scrolledUp, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
-                SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } }, shape = CircleShape) { Icon(Lucide.ArrowDownward, "Newest message") }
+                SmallFloatingActionButton(onClick = { scope.launch { list.animateScrollToItem(0) } }, shape = oval()) { Icon(Lucide.ArrowDownward, "Newest message") }
             }
         } }
         if (!talking) state.asks.firstOrNull()?.let { key(it.id) { Appear(grow = true) { ChatText { AskCard(it, chat) } } } }
@@ -395,19 +391,19 @@ private fun ChatTop(name: String, project: String?, state: ChatState, onRename: 
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     // The same shape, width and colour as the message box at the bottom.
-    Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp).fillMaxWidth().height(60.dp).clip(RoundedCornerShape(26.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 6.dp),
+    Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp).fillMaxWidth().height(60.dp).clip(corners(26.dp)).background(cs.surfaceContainerHigh).rim(corners(26.dp)).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         FilledTonalIconButton(onClick = onMenu ?: onBack, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surfaceContainerHighest, contentColor = cs.onSurface)) {
             if (onMenu != null) Icon(Lucide.Menu, "Menu") else Icon(Lucide.ArrowBack, "Back")
         }
         // An empty new chat has no name and nothing to say, so there is room to look for another one.
-        if (onSearch != null) Row(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp).height(44.dp).clip(CircleShape).background(cs.surfaceContainerHighest)
+        if (onSearch != null) Row(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp).height(44.dp).clip(oval()).background(cs.surfaceContainerHighest)
             .clickable(enabled = search == null, role = Role.Button) { onSearch("") }.padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Icon(Lucide.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
             if (search == null) Text("Search chats", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
             else SearchField(search, onSearch, Modifier.weight(1f)) { onSearch(null) }
         }
-        else Column(Modifier.weight(1f).padding(start = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = onRename != null, onClickLabel = "Rename chat") { onRename?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp)) {
+        else Column(Modifier.weight(1f).padding(start = 4.dp).clip(corners(12.dp)).clickable(enabled = onRename != null, onClickLabel = "Rename chat") { onRename?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val status = if (state.asks.isNotEmpty()) "Waiting for you" else if (state.busy) "Working" else "Ready"
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -477,7 +473,7 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, query: String?, onSwitch:
         if (found?.isEmpty() == true) Text("No chat has that in it", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         else if (listed.isNotEmpty()) Appear { Column {
             Text(if (found == null) "Recent chats" else "Found chats", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = if (found == null) 24.dp else 0.dp, bottom = 10.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow).padding(horizontal = 10.dp, vertical = 4.dp)) {
+            Column(Modifier.fillMaxWidth().clip(corners(24.dp)).background(cs.surfaceContainerLow).rim(corners(24.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
                 listed.forEachIndexed { n, p ->
                     if (n > 0) HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                     ChatRow(p, current = false, acting, dots = false, showProject = quick) { onSwitch(app.chats.past(p.project, p.id).also { it.look.value = p.found?.query }) }
@@ -491,7 +487,7 @@ private fun Welcome(chat: Chat, saved: List<PastChat>, query: String?, onSwitch:
 @Composable
 private fun Pill(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.clip(CircleShape).background(cs.surfaceContainerHighest).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    Row(Modifier.clip(oval()).background(cs.surfaceContainerHighest).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant); Spacer(Modifier.width(6.dp)) }
         Text(text, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -523,8 +519,8 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
         is UserItem -> Column(Modifier.fillMaxWidth().padding(start = 48.dp, top = 14.dp, bottom = 10.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
             if (item.pictures.size <= 3) item.pictures.forEach { Picture(File(it), "Your picture", height = 200.dp) }
             else LazyRow(Modifier.height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(item.pictures) { Picture(File(it), "Your picture", height = 140.dp, sharp = 500) } }
-            if (item.text.isNotEmpty() || item.photos > item.pictures.size) Surface(shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp), color = cs.primaryContainer.copy(alpha = if (item.queued) 0.55f else 1f),
-                modifier = Modifier.clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).clickable(onClickLabel = "Message actions", onClick = onActions)) {
+            if (item.text.isNotEmpty() || item.photos > item.pictures.size) Surface(shape = bubble(), border = rim(), color = cs.primaryContainer.copy(alpha = if (!item.queued) 1f else if (LocalLook.current == Skin.CLASSIC) 0.55f else 0.8f),
+                modifier = Modifier.clip(bubble()).clickable(onClickLabel = "Message actions", onClick = onActions)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     if (item.photos > item.pictures.size) Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Lucide.Image, null, Modifier.size(16.dp), tint = cs.onPrimaryContainer)
@@ -553,7 +549,7 @@ private fun Message(item: Item, onSignIn: () -> Unit, onActions: () -> Unit, cha
         }
         is ThoughtItem -> Thought(item)
         is ToolItem -> Step(item)
-        is NoticeItem -> if (item.error) Surface(shape = RoundedCornerShape(18.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        is NoticeItem -> if (item.error) Surface(shape = corners(18.dp), border = rim(), color = cs.errorContainer, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(16.dp)) {
                 SelectionContainer { Text(item.text, color = cs.onErrorContainer, style = MaterialTheme.typography.bodyMedium) }
                 if (item.signIn) Button(onClick = onSignIn, modifier = Modifier.padding(top = 10.dp)) { Text("Sign in") }
@@ -620,7 +616,7 @@ private fun StepGroup(place: Place, live: Boolean) {
     val last = tools.lastOrNull()
     val title = if (live && last != null) Words.step(last.name, last.input, last.result != null) else if (live) "Thinking" else remember(place) { Steps.summary(place.items) }
     Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(corners(16.dp)).background(cs.surfaceContainerLow).rim(corners(16.dp)).animateContentSize()) {
             Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide steps" else "Show steps") { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (live) Dots()
                 else Icon(Lucide.DoneAll, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
@@ -680,7 +676,7 @@ private fun Step(t: ToolItem, plain: Boolean = false, apart: Boolean = false) {
 private fun Expandable(icon: ImageVector, title: String, live: Boolean, failed: Boolean, plain: Boolean = false, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
-    Column(if (plain) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerLow).animateContentSize()) {
+    Column(if (plain) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(corners(14.dp)).background(cs.surfaceContainerLow).rim(corners(14.dp)).animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (live) Dots()
             else Icon(if (failed) Lucide.ErrorOutline else icon, if (failed) "Didn't work" else null, Modifier.size(18.dp), tint = if (failed) cs.error else cs.onSurfaceVariant)
@@ -707,7 +703,7 @@ private fun Changed(files: List<FileChange>, onClick: () -> Unit) = Row(Modifier
 internal fun DiffView(lines: List<DiffLine>) {
     val cs = MaterialTheme.colorScheme
     val green = Color(0xFF2E9E5B)
-    Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainerHighest).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(corners(10.dp)).background(cs.surfaceContainerHighest).verticalScroll(rememberScrollState())) {
         lines.take(300).forEach { l ->
             val tint = when (l.sign) { '+' -> green.copy(alpha = 0.18f); '-' -> cs.error.copy(alpha = 0.16f); else -> Color.Transparent }
             Text("${l.sign} ${l.text}", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -734,7 +730,7 @@ private fun Working(state: ChatState, grouped: Boolean) {
 @Composable
 internal fun AskCard(ask: Ask, chat: Chat) {
     val cs = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(24.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+    Surface(shape = corners(24.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
         Column(Modifier.padding(16.dp)) {
             if (ask.isQuestion) { Questions(ask, chat); return@Column }
             val risks = remember(ask) { Words.risks(ask) }
@@ -750,7 +746,7 @@ internal fun AskCard(ask: Ask, chat: Chat) {
                         append(shown)
                         for (p in risks.flatMap { it.parts }) if (p.last < shown.length) addStyle(SpanStyle(color = cs.error, background = cs.error.copy(alpha = 0.18f), fontWeight = FontWeight.SemiBold), p.first, p.last + 1)
                     }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHighest).padding(12.dp))
+                        modifier = Modifier.fillMaxWidth().clip(corners(12.dp)).background(cs.surfaceContainerHighest).padding(12.dp))
                 }
                 val diff = remember(ask) { Words.diff(ask.tool, ask.input) }
                 if (diff.isNotEmpty()) DiffView(diff)
@@ -770,7 +766,7 @@ internal fun AskCard(ask: Ask, chat: Chat) {
             if (telling) {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { focus.requestFocus() }
-                OutlinedTextField(instead, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(if (ask.isPlan) "What should be different?" else "What should Claude do instead?") }, shape = RoundedCornerShape(14.dp),
+                OutlinedTextField(instead, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(if (ask.isPlan) "What should be different?" else "What should Claude do instead?") }, shape = corners(14.dp),
                     lineLimits = TextFieldLineLimits.MultiLine(1, 3), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { telling = false }, Modifier.weight(1f)) { Text("Back", maxLines = 1) }
@@ -782,7 +778,7 @@ internal fun AskCard(ask: Ask, chat: Chat) {
                 FilledTonalButton(onClick = { chat.deny(ask) }, Modifier.weight(1f)) { Text(if (ask.isPlan) "Keep planning" else "Don't allow", maxLines = 1) }
                 Button(onClick = { chat.allow(ask) }, Modifier.weight(1f)) { Text(if (ask.isPlan) "Go ahead" else "Allow once", maxLines = 1) }
             }
-            if (always != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest).clickable(role = Role.Button) { chat.allow(ask, always = true) }
+            if (always != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(corners(14.dp)).background(cs.surfaceContainerHighest).clickable(role = Role.Button) { chat.allow(ask, always = true) }
                 .padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Icon(Lucide.Repeat, null, Modifier.size(18.dp), tint = cs.primary)
                 Column(Modifier.weight(1f)) {
@@ -835,7 +831,7 @@ private fun ColumnScope.Questions(ask: Ask, chat: Chat) {
                     typed.remove(text)
                     picked[text] = if (!multi) listOf(label) else if (on) now - label else now + label
                 }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                Row(Modifier.fillMaxWidth().clip(corners(14.dp))
                     .background(if (on) cs.secondaryContainer else cs.surfaceContainerHighest)
                     .clickable(onClick = toggle).padding(end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (multi) Checkbox(on, { toggle() }) else RadioButton(on, toggle)
@@ -849,7 +845,7 @@ private fun ColumnScope.Questions(ask: Ask, chat: Chat) {
             }
         }
         OutlinedTextField(typed[text].orEmpty(), { typed[text] = it; if (it.isNotBlank()) picked.remove(text) }, Modifier.fillMaxWidth().padding(top = 8.dp),
-            placeholder = { Text("Or type your own answer") }, shape = RoundedCornerShape(14.dp), maxLines = 3)
+            placeholder = { Text("Or type your own answer") }, shape = corners(14.dp), maxLines = 3)
     }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(onClick = { typed.remove(text); picked.remove(text); next() }, Modifier.weight(1f)) { Text("Skip") }
@@ -864,7 +860,7 @@ private fun FindBar(query: String, at: Int, count: Int, onChange: (String) -> Un
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(query, onChange, Modifier.weight(1f).focusRequester(focus), placeholder = { Text("Find in chat") }, singleLine = true, shape = CircleShape,
+        OutlinedTextField(query, onChange, Modifier.weight(1f).focusRequester(focus), placeholder = { Text("Find in chat") }, singleLine = true, shape = oval(),
             trailingIcon = { if (query.isNotBlank()) Text(if (count == 0) "None" else "${at + 1}/$count", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 12.dp)) })
         IconButton(enabled = count > 1, onClick = { onMove(1) }) { Icon(Lucide.ArrowUpward, "Earlier") }
         IconButton(enabled = count > 1, onClick = { onMove(-1) }) { Icon(Lucide.ArrowDownward, "Later") }
@@ -1080,7 +1076,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
         if (text.startsWith("/") && ' ' !in text) {
             val hits = remember(text, state.commands) { state.commands.filter { it.value.startsWith(text.drop(1), ignoreCase = true) }.take(5) }
-            if (hits.isNotEmpty()) Surface(shape = RoundedCornerShape(18.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            if (hits.isNotEmpty()) Surface(shape = corners(18.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                 Column {
                     hits.forEach { c ->
                         Column(Modifier.fillMaxWidth().clickable { field.setTextAndPlaceCursorAtEnd(c.name + " ") }.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -1091,20 +1087,20 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                 }
             }
         }
-        Surface(shape = RoundedCornerShape(26.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = corners(26.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(start = 6.dp, end = 6.dp, top = if (photos.isEmpty()) 6.dp else 12.dp, bottom = 4.dp)) {
                 if (photos.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
                     photos.forEach { p ->
                         Box {
-                            Image(p.preview.asImageBitmap(), "Picture to send", Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
-                            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).background(cs.surface, CircleShape).clip(CircleShape).clickable { photos = photos - p },
+                            Image(p.preview.asImageBitmap(), "Picture to send", Modifier.size(72.dp).clip(corners(14.dp)), contentScale = ContentScale.Crop)
+                            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).background(cs.surface, oval()).clip(oval()).clickable { photos = photos - p },
                                 contentAlignment = Alignment.Center) { Icon(Lucide.Close, "Remove picture", Modifier.size(16.dp)) }
                         }
                     }
                 }
                 if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
                     files.forEach { f ->
-                        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.clip(corners(14.dp)).background(cs.surfaceContainerHighest).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Lucide.Description, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                             Text(f.substringAfterLast('/'), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 180.dp))
                             IconButton(onClick = { files = files - f; scope.launch(Dispatchers.IO) { File(File(ctx.app.linux.projects, chat.project), f).delete() } }) { Icon(Lucide.Close, "Remove file", Modifier.size(16.dp)) }
@@ -1153,7 +1149,7 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
                         }
                     }
                 }
-                Row(Modifier.padding(top = 6.dp).fillMaxWidth().height(40.dp).clip(CircleShape).background(cs.surfaceContainerHighest.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 6.dp).fillMaxWidth().height(40.dp).clip(oval()).background(cs.surfaceContainerHighest.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
                     val conf = LocalConfiguration.current
                     val room = conf.screenWidthDp / conf.fontScale >= 400
                     Setting(Lucide.Shield, Words.mode(state.mode), onMode)
@@ -1173,10 +1169,10 @@ private fun Composer(chat: Chat, state: ChatState, typing: FocusRequester, onMod
 @Composable
 private fun RowScope.Setting(icon: ImageVector, text: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 4.dp),
+    Row(Modifier.weight(1f).fillMaxHeight().clip(oval()).clickable(onClick = onClick).padding(horizontal = 4.dp),
         Arrangement.Center, Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp * LocalLook.current.size), color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 6.dp))
     }
 }
@@ -1237,7 +1233,7 @@ internal fun PastRow(p: PastChat, current: Boolean, showProject: Boolean = true,
     val done by chats.done.collectAsState()
     var menu by remember { mutableStateOf(false) }
     val doing = Doing.of(open[p.project]?.takeIf { it.id == p.id }?.state?.collectAsState()?.value, p.id in done)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClickLabel = "Chat actions", onLongClick = if (onDelete != null) ({ menu = true }) else null, onClick = onClick)
+    Row(Modifier.fillMaxWidth().clip(corners(12.dp)).combinedClickable(onLongClickLabel = "Chat actions", onLongClick = if (onDelete != null) ({ menu = true }) else null, onClick = onClick)
         .padding(horizontal = 8.dp, vertical = if (dense) 3.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

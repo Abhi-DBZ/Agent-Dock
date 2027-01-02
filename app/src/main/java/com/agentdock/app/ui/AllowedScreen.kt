@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,7 +77,7 @@ internal fun AllowedScreen(onBack: () -> Unit) {
                 itemsIndexed(list, key = { _, r -> r.file.path + r.folder + r.text }) { n, r ->
                     Column(Modifier.animateItem()) {
                         if (n == 0 || list[n - 1].where != r.where) Text(r.where, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), style = MaterialTheme.typography.labelLarge, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Surface(shape = RoundedCornerShape(18.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                        Surface(shape = corners(18.dp), border = rim(), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Marked(r.says, MaterialTheme.typography.bodyMedium, Modifier.weight(1f))
                                 IconButton(onClick = { change({ Rules.remove(r) }) { gone = r } }) { Icon(Lucide.Delete, "Delete ${r.text}", tint = cs.onSurfaceVariant) }
@@ -99,7 +97,7 @@ internal fun AllowedScreen(onBack: () -> Unit) {
 internal fun Undo(text: String, what: Any, modifier: Modifier = Modifier, onEnd: () -> Unit, onUndo: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     LaunchedEffect(what) { delay(6000); onEnd() }
-    Row(modifier.fillMaxWidth().clip(CircleShape).background(cs.surfaceContainerHighest).padding(start = 20.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().clip(oval()).background(cs.surfaceContainerHighest).padding(start = 20.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = onUndo) { Text("Undo") }
     }
